@@ -70,7 +70,8 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
   hand (a database query, a citation workflow), send `/learn` and it drafts a
   [skill](https://docs.claude.com/en/docs/claude-code/skills) for that
   directory: the fixed steps as a script, the judgment calls and gotchas as
-  instructions. You approve the draft before anything is written to
+  instructions. Corrections Claude saved to memory along the way move into
+  the skill, so each lesson lives in one place. You approve the draft before anything is written to
   `.claude/skills/`; later sessions there pick it up when a similar request comes in.
 
 - **Auto-continue after rate limits.** Toggle `/continue-after-reset` and the
@@ -220,7 +221,8 @@ it's talking over Delta Chat (concise replies, where attachments land). It's the
 `preamble` key in `config.toml`; the chat's name, sharing status and chat
 prompt are added after it, along with a fixed line telling Claude how to send
 files: a line of its reply that is just `<send>path</send>` is replaced by that
-file. `/prompt` with no arguments combines all layers, displaying the bot's entire prompt.
+file. A second fixed line tells Claude to fold corrections about a task into that
+task's skill (see `/learn`) rather than into memory. `/prompt` with no arguments combines all layers, displaying the bot's entire prompt.
 
 ### Sharing chats with guests
 

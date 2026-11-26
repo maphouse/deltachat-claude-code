@@ -106,6 +106,11 @@ SEND_FACT = ("To send the user a file from this machine (a screenshot, image, PD
              "replaced by the file. Send only what the user asked for or clearly wants. "
              "The user can also fetch a file with /send <path>.")
 
+SKILL_FACT = ("When the user corrects how you did a task that one of this directory's "
+              "skills (.claude/skills/) covers, update that skill rather than saving a "
+              "memory, so each lesson lives in one place. The user's /learn command turns "
+              "a session's work, plus related memory entries, into such a skill.")
+
 RESET_TIME_RE = re.compile(
     r"resets?\s+(\d{1,2}:\d{2}\s*(?:am|pm))\s*\(UTC\)",
     re.IGNORECASE,
@@ -242,7 +247,7 @@ class AgentBot:
         CLAUDE.md, never replaces it."""
         binding = store.get_binding(chat_id)
         name = binding.get("name") if binding else None
-        parts = [self.config["preamble"].strip(), SEND_FACT]
+        parts = [self.config["preamble"].strip(), SEND_FACT, SKILL_FACT]
         facts = []
         if name:
             facts.append(f"This chat is named \"{name}\".")

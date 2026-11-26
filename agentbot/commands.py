@@ -661,23 +661,28 @@ in this directory, not a one-off.{hint}
 If not, say so in a sentence and stop. Otherwise:
 1. Look in {skills}/ for an existing skill covering the same ground; prefer \
 updating it to adding a near-duplicate.
-2. Generalize what we did: the values that varied (places, dates, names, IDs) \
+2. Read your memory directory for this project (the one your instructions name) \
+for corrections and preferences that belong to this procedure, such as "don't \
+do X for this kind of change". Fold them into the skill so it is their one home; \
+leave unrelated memories alone.
+3. Generalize what we did: the values that varied (places, dates, names, IDs) \
 become parameters. Fixed, mechanical steps (queries, API calls, parsing, file \
 edits) go into a script in the skill folder; judgment calls stay as prose steps \
 in SKILL.md. Record the gotchas we hit and how they were resolved, since those \
 are the main point. Leave out anything that only applied to this one case.
-3. Scripts must be safe to rerun: anything touching production data is \
+4. Scripts must be safe to rerun: anything touching production data is \
 read-only unless I explicitly said otherwise. No secrets in the files; read \
 tokens from where they already live.
-4. SKILL.md starts with YAML frontmatter: `name` (kebab-case, same as the \
+5. SKILL.md starts with YAML frontmatter: `name` (kebab-case, same as the \
 folder) and `description`, a single line saying when to use it, phrased as \
 the requests that should trigger it. Keep it short: every description is \
 loaded into every session in this directory.
 
 Don't write anything yet. Reply with a draft: the skill's name, whether it is \
 new or an update, its description, the files with a line each on what they do, \
-and the steps in brief. Wait for my go-ahead, then write it to \
-{skills}/<name>/, test any script once, and commit it if this is a git repo."""
+the steps in brief, and which memory entries it absorbs. Wait for my go-ahead, \
+then write it to {skills}/<name>/, test any script once, delete the absorbed \
+memory files and their MEMORY.md lines, and commit the skill if this is a git repo."""
 
 
 def _cmd_learn(args, chat_id, chat, bot):

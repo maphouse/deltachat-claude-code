@@ -67,12 +67,14 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
   send your notes back to the agent. The agent can then respond with a revised version within this in-chat app.
 
 - **Teach it your project's routines.** After Claude works something out by
-  hand (a database query, a citation workflow), send `/learn` and it drafts a
+  hand (a database query, a citation workflow), send `/learn` and it saves a
   [skill](https://docs.claude.com/en/docs/claude-code/skills) for that
   directory: the fixed steps as a script, the judgment calls and gotchas as
   instructions. Corrections Claude saved to memory along the way move into
-  the skill, so each lesson lives in one place. You approve the draft before anything is written to
-  `.claude/skills/`; later sessions there pick it up when a similar request comes in.
+  the skill, so each lesson lives in one place. Claude decides whether anything is
+  worth keeping, writes the skill to `.claude/skills/` (committed, if the directory is
+  a git repo) and tells you what it saved; later sessions there pick it up when a
+  similar request comes in.
 
 - **Auto-continue after rate limits.** Toggle `/continue-after-reset` and the
   bot will detect when Claude hits a session limit, parse the reset time from
@@ -281,7 +283,7 @@ These commands control the Claude Code session from inside a persistent chat.
 |---|---|
 | `/usage` | Session, today, and weekly stats (turns, tokens, context fill) |
 | `/send <path>` | Send a file (image, PDF, etc.) from the server to this chat |
-| `/learn [hint]` | Draft a project skill (`.claude/skills/`) from what this session did; written only after you approve |
+| `/learn [hint]` | Save what this session did as a project skill (`.claude/skills/`), if Claude thinks it's worth keeping |
 | `/listen` | Reply to a message to hear it as audio (TTS) |
 | `/annotate` | Reply to a message to annotate it word by word in an in-chat app |
 | `/help` | All bot commands plus Claude Code's own command list |

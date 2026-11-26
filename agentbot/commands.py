@@ -678,11 +678,11 @@ folder) and `description`, a single line saying when to use it, phrased as \
 the requests that should trigger it. Keep it short: every description is \
 loaded into every session in this directory.
 
-Don't write anything yet. Reply with a draft: the skill's name, whether it is \
-new or an update, its description, the files with a line each on what they do, \
-the steps in brief, and which memory entries it absorbs. Wait for my go-ahead, \
-then write it to {skills}/<name>/, test any script once, delete the absorbed \
-memory files and their MEMORY.md lines, and commit the skill if this is a git repo."""
+Then write it to {skills}/<name>/ without asking, test any script once, \
+delete the absorbed memory files and their MEMORY.md lines, and commit the \
+skill if this is a git repo. Reply briefly: the skill's name, new or updated, \
+its description, what it does in a line or two, and which memories it \
+absorbed, so I can say if it should be changed or undone."""
 
 
 def _cmd_learn(args, chat_id, chat, bot):

@@ -651,10 +651,16 @@ def _cmd_continue_after_reset(args, chat_id, chat, bot):
 def _cmd_send(args, chat_id, chat, bot):
     if not args:
         return "usage: /send <path>"
-    path = args.strip()
     binding = store.get_binding(chat_id)
-    if not os.path.isabs(path) and binding:
-        path = os.path.join(binding["cwd"], path)
+    return send_file(chat, args.strip(), binding["cwd"] if binding else None, bot) or ""
+
+
+def send_file(chat, path: str, cwd: str | None, bot) -> str | None:
+    """Send a server file to the chat; relative paths resolve against cwd.
+    Returns an error message, or None on success. Used by /send and <send> tags."""
+    path = os.path.expanduser(path)
+    if not os.path.isabs(path) and cwd:
+        path = os.path.join(cwd, path)
     path = os.path.realpath(path)
     if not _check_root(path, bot):
         return f"path not under allowed_roots: {path}"
@@ -664,7 +670,7 @@ def _cmd_send(args, chat_id, chat, bot):
         chat.send_file(path)
     except Exception as e:
         return f"send failed: {e}"
-    return ""
+    return None
 
 
 def _check_root(path: str, bot) -> bool:

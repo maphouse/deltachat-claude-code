@@ -98,6 +98,14 @@ logging.basicConfig(
 log = logging.getLogger("agentbot")
 
 
+# A line of Claude's reply that is just <send>path</send> sends that file
+SEND_TAG_RE = re.compile(r"^[ \t]*<send>\s*([^<\n]+?)\s*</send>[ \t]*\n?", re.MULTILINE)
+SEND_FACT = ("To send the user a file from this machine (a screenshot, image, PDF, "
+             "build artifact), put <send>path</send> on a line of its own in your reply; "
+             "relative paths resolve against the working directory and the line is "
+             "replaced by the file. Send only what the user asked for or clearly wants. "
+             "The user can also fetch a file with /send <path>.")
+
 RESET_TIME_RE = re.compile(
     r"resets?\s+(\d{1,2}:\d{2}\s*(?:am|pm))\s*\(UTC\)",
     re.IGNORECASE,
@@ -112,8 +120,7 @@ encrypted messenger), often from a phone. Each of your text replies is sent as a
 chat message, so keep them concise; light markdown is fine but avoid wide tables \
 and long code dumps unless asked.
 Files the user sends are saved under .agentbot-inbox/ in the working directory and \
-appear as [attached: <path>]; voice memos arrive already transcribed. You can't \
-send files yourself — the user can fetch one with /send <path>.
+appear as [attached: <path>]; voice memos arrive already transcribed.
 The user may reset this conversation with /clear; anything that should outlive it \
 belongs in files (e.g. the project's CLAUDE.md)."""
 
@@ -197,8 +204,14 @@ class AgentBot:
             etype = event.get("type")
             if etype == "assistant":
                 self._post_revisions(chat_id, event)
+            sends = self._extract_sends(event) if etype == "assistant" else []
             if etype in ("assistant", "result", "user"):
                 renderer.handle_event(event)
+            for path in sends:
+                b = store.get_binding(chat_id)
+                err = commands.send_file(renderer.chat, path, b["cwd"] if b else cwd, self)
+                if err:
+                    renderer.chat.send_text(f"⚠️ {err}")
             if etype == "result":
                 self._record_result(chat_id, session_id, event)
                 self._log_rate_limit_result(chat_id, event)
@@ -229,7 +242,7 @@ class AgentBot:
         CLAUDE.md, never replaces it."""
         binding = store.get_binding(chat_id)
         name = binding.get("name") if binding else None
-        parts = [self.config["preamble"].strip()]
+        parts = [self.config["preamble"].strip(), SEND_FACT]
         facts = []
         if name:
             facts.append(f"This chat is named \"{name}\".")
@@ -305,6 +318,18 @@ class AgentBot:
                     note = revised
                 text = text.replace(f"\x00{i}\x00", note)
             block["text"] = text
+
+    @staticmethod
+    def _extract_sends(event: dict) -> list[str]:
+        """Strip <send>path</send> lines from Claude's reply; returns the paths
+        for sending once the text has gone out."""
+        paths = []
+        for block in event.get("message", {}).get("content", []):
+            if block.get("type") != "text" or "<send>" not in block.get("text", ""):
+                continue
+            block["text"] = SEND_TAG_RE.sub(lambda m: paths.append(m.group(1)) or "",
+                                            block["text"])
+        return paths
 
     def _log_rate_limit_result(self, chat_id: int, event: dict):
         if chat_id not in self._rate_limited_chats:

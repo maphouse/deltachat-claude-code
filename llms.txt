@@ -15,7 +15,7 @@ This is not an API wrapper or chatbot skin. It bridges the real `claude` binary 
 - Voice memo transcription via faster-whisper
 - Reply-to context: swipe-reply on any message to reference it
 - Session portability: resume chat sessions in a terminal and vice versa
-- Image and file analysis; deliver generated files back to chat with `/send`
+- Image and file analysis; Claude can send generated files (screenshots, PDFs) back to the chat on request, or fetch them with `/send`
 - Concurrent session management with idle reaping
 - Runs as a systemd service on any Linux machine
 

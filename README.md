@@ -58,9 +58,9 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
   voice memos and they'll be transcribed before reaching Claude. The bot echoes
   the transcription back so you can verify what Claude received.
 
-- **Send and receive files via chat.** Send images for Claude to analyze; use
-  `/send <path>` to deliver generated files (images, PDFs, build artifacts)
-  from its directory back to your chat. Attachments you send it are saved to `.agentbot-inbox/` in the
+- **Send and receive files via chat.** Send images for Claude to analyze; ask
+  Claude to send you a file (a screenshot it took, a PDF it built) and it does,
+  or fetch one yourself with `/send <path>`. Attachments you send it are saved to `.agentbot-inbox/` in the
   session's working directory.
 
 - **Annotate responses for precision review.** Reply to any message with `/annotate` and that message opens inside a [small, secure in-chat artifact](https://webxdc.org/) you can comment on: tap words to select a phrase, comment on it, and
@@ -211,7 +211,9 @@ Several chats can point at the same directory, so a chat can also carry its own 
 Every session also gets a basic **preamble**, an agentbot-wide system prompt telling Claude
 it's talking over Delta Chat (concise replies, where attachments land). It's the
 `preamble` key in `config.toml`; the chat's name, sharing status and chat
-prompt are added after it. `/prompt` with no arguments combines all layers, displaying the bot's entire prompt.
+prompt are added after it, along with a fixed line telling Claude how to send
+files: a line of its reply that is just `<send>path</send>` is replaced by that
+file. `/prompt` with no arguments combines all layers, displaying the bot's entire prompt.
 
 ### Sharing chats with guests
 
@@ -289,7 +291,8 @@ an owner who adds or switches relays stays an owner.
 Until it's claimed, the invite link printed by provisioning (and logged at startup)
 grants ownership to whoever uses it first, so keep it to yourself until you've joined.
 
-`allowed_roots` only limits which directories `/new`, `/cd` and `/send` accept. It is
+`allowed_roots` only limits which directories `/new`, `/cd` and `/send` accept
+(and which files Claude can send to the chat). It is
 not a sandbox. Claude can read and write anything the bot's Unix user can, so to confine
 the bot, run it as a dedicated user with access to only what it needs.
 
@@ -324,7 +327,7 @@ subscription. `/unshare` (or removing someone from the group) cuts off access ri
   not a bug.
 - **No inline artifacts.** Claude Code artifacts and HTML previews don't
   render in Delta Chat. Generated files (images, PDFs) can be delivered
-  to the chat with `/send <path>`.
+  to the chat instead: Claude sends them on request, or use `/send <path>`.
 - **Some slash commands need a TTY.** `/config`, `/keybindings`, `/loop`,
   and `/schedule` are blocked because they require interactive terminal input.
 

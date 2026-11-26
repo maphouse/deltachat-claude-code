@@ -66,6 +66,13 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
 - **Annotate responses for precision review.** Reply to any message with `/annotate` and that message opens inside a [small, secure in-chat artifact](https://webxdc.org/) you can comment on: tap words to select a phrase, comment on it, and
   send your notes back to the agent. The agent can then respond with a revised version within this in-chat app.
 
+- **Teach it your project's routines.** After Claude works something out by
+  hand (a database query, a citation workflow), send `/learn` and it drafts a
+  [skill](https://docs.claude.com/en/docs/claude-code/skills) for that
+  directory: the fixed steps as a script, the judgment calls and gotchas as
+  instructions. You approve the draft before anything is written to
+  `.claude/skills/`; later sessions there pick it up when a similar request comes in.
+
 - **Auto-continue after rate limits.** Toggle `/continue-after-reset` and the
   bot will detect when Claude hits a session limit, parse the reset time from
   the message, and automatically resume the conversation one minute after the
@@ -272,6 +279,7 @@ These commands control the Claude Code session from inside a persistent chat.
 |---|---|
 | `/usage` | Session, today, and weekly stats (turns, tokens, context fill) |
 | `/send <path>` | Send a file (image, PDF, etc.) from the server to this chat |
+| `/learn [hint]` | Draft a project skill (`.claude/skills/`) from what this session did; written only after you approve |
 | `/listen` | Reply to a message to hear it as audio (TTS) |
 | `/annotate` | Reply to a message to annotate it word by word in an in-chat app |
 | `/help` | All bot commands plus Claude Code's own command list |

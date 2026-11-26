@@ -479,7 +479,9 @@ class AgentBot:
             cmd, args = parsed
             result = commands.handle(cmd, args, chat_id, chat, self, owner=owner,
                                      quoted=quoted, quoted_id=quoted_id, sender=sender)
-            if result is not None:
+            if isinstance(result, commands.Deliver):
+                text, quoted = str(result), None
+            elif result is not None:
                 if result:
                     chat.send_text(result)
                 renderer.react_done()

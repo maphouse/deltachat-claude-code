@@ -385,6 +385,7 @@ def _cmd_help(args, chat_id, chat, bot):
         "info:",
         "  /usage             — cost and context stats",
         "  /send <path>       — send a file to this chat",
+        "  /learn [hint]      — save what this session did as a skill for this dir",
         "  /listen            — reply to a message to hear it (TTS)",
         "  /annotate          — reply to a message to annotate it in an app",
         "  /commission <name> [dir] [--model m] [--system-prompt 'text']",
@@ -648,6 +649,45 @@ def _cmd_continue_after_reset(args, chat_id, chat, bot):
     return f"continue-after-reset → {state}"
 
 
+class Deliver(str):
+    """A handler result that is sent to Claude as the user's turn, not shown."""
+
+
+LEARN_PROMPT = """\
+[agentbot /learn] Look back over this conversation and decide whether it contains \
+a procedure worth keeping as a project skill: something likely to come up again \
+in this directory, not a one-off.{hint}
+
+If not, say so in a sentence and stop. Otherwise:
+1. Look in {skills}/ for an existing skill covering the same ground; prefer \
+updating it to adding a near-duplicate.
+2. Generalize what we did: the values that varied (places, dates, names, IDs) \
+become parameters. Fixed, mechanical steps (queries, API calls, parsing, file \
+edits) go into a script in the skill folder; judgment calls stay as prose steps \
+in SKILL.md. Record the gotchas we hit and how they were resolved, since those \
+are the main point. Leave out anything that only applied to this one case.
+3. Scripts must be safe to rerun: anything touching production data is \
+read-only unless I explicitly said otherwise. No secrets in the files; read \
+tokens from where they already live.
+4. SKILL.md starts with YAML frontmatter: `name` (kebab-case, same as the \
+folder) and `description`, a single line saying when to use it, phrased as \
+the requests that should trigger it. Keep it short: every description is \
+loaded into every session in this directory.
+
+Don't write anything yet. Reply with a draft: the skill's name, whether it is \
+new or an update, its description, the files with a line each on what they do, \
+and the steps in brief. Wait for my go-ahead, then write it to \
+{skills}/<name>/, test any script once, and commit it if this is a git repo."""
+
+
+def _cmd_learn(args, chat_id, chat, bot):
+    binding = store.get_binding(chat_id)
+    cwd = binding["cwd"] if binding else bot.config["default_cwd"]
+    hint = f"\nMy hint for the name or focus: {args}" if args else ""
+    return Deliver(LEARN_PROMPT.format(
+        hint=hint, skills=os.path.join(cwd, ".claude", "skills")))
+
+
 def _cmd_send(args, chat_id, chat, bot):
     if not args:
         return "usage: /send <path>"
@@ -724,6 +764,7 @@ HANDLERS = {
     "unshare": _cmd_unshare,
     "maxsessions": _cmd_maxsessions,
     "send": _cmd_send,
+    "learn": _cmd_learn,
     "listen": _cmd_listen,
     "annotate": _cmd_annotate,
     "continue-after-reset": _cmd_continue_after_reset,

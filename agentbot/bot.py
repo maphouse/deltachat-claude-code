@@ -15,7 +15,7 @@ from deltachat_rpc_client import Client, DeltaChat, Rpc, events
 from deltachat_rpc_client.const import ChatType, SpecialContactId
 from deltachat_rpc_client.events import EventType
 
-from . import annotate, commands, store
+from . import annotate, backends, commands, store
 
 # The RPC server may emit event types newer than the Python client knows about
 # (e.g. IncomingWebxdcNotify). Patch the event loop to skip unknown types
@@ -42,7 +42,8 @@ def _safe_process_events(self, until_func=None, until_event=False):
 
 Client._process_events = _safe_process_events
 from .render import ChatRenderer
-from .session import Session, SessionManager
+from .backends import AgentSession
+from .session import SessionManager
 from .transcribe import transcribe, NOT_INSTALLED
 
 BOT_DIR = Path.cwd()
@@ -194,7 +195,7 @@ class AgentBot:
         return self._renderers.get(chat_id)
 
     def spawn_session(self, chat_id: int, session_id: str, cwd: str,
-                      resume: bool = False) -> Session:
+                      resume: bool = False) -> AgentSession | None:
         binding = store.get_binding(chat_id)
         model = binding.get("model", self.config["default_model"]) if binding else self.config["default_model"]
         perm = binding.get("permission_mode", self.config["default_permission_mode"]) if binding else self.config["default_permission_mode"]
@@ -232,7 +233,8 @@ class AgentBot:
                 self.update_chat_description(self.account.get_chat_by_id(chat_id),
                                              b["session_id"], b["cwd"])
 
-        session = Session(
+        session_cls = backends.get(binding.get("backend") if binding else None)
+        session = session_cls(
             session_id=session_id, cwd=cwd, model=model,
             permission_mode=perm, effort=effort,
             resume=resume, on_event=on_event, system_prompt=system_prompt,
@@ -397,7 +399,7 @@ class AgentBot:
         if timer:
             timer.cancel()
 
-    def _ensure_session(self, chat_id: int, chat) -> Session | None:
+    def _ensure_session(self, chat_id: int, chat) -> AgentSession | None:
         session = self.session_manager.get(chat_id)
         if session:
             store.touch_binding(chat_id)

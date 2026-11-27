@@ -8,9 +8,8 @@ from pathlib import Path
 
 from PIL import Image
 
-from . import store
+from . import backends, store
 from .avatar import BLACK, WHITE, color_for_path, make_avatar, random_color
-from .session import control_ok
 
 log = logging.getLogger("agentbot.commands")
 
@@ -105,7 +104,8 @@ def _cmd_exit(args, chat_id, chat, bot):
     store.delete_binding(chat_id)
     lines = [
         f"session ended · {turns} turns · ~${cost:.2f}",
-        f"Terminal:  ssh {socket.gethostname()} -t 'cd {cwd} && claude --resume {sid}'",
+        f"Terminal:  ssh {socket.gethostname()} -t "
+        f"'{backends.get(binding.get('backend')).resume_hint(cwd, sid)}'",
         f"Here:     /resume {sid}",
     ]
     return "\n".join(lines)
@@ -139,7 +139,7 @@ def _cmd_sessions(args, chat_id, chat, bot):
         status = "live" if b["chat_id"] in live else "idle"
         name = b.get("name") or ""
         lines.append(f"  {name or 'chat'} · {sid}… · {b['cwd']} [{status}]")
-    recent = _scan_recent_sessions()
+    recent = backends.get(None).recent_sessions()
     if recent:
         lines.append("\nrecent sessions on disk:")
         for sid, path in recent[:10]:
@@ -213,25 +213,19 @@ def _cmd_model(args, chat_id, chat, bot):
                 "(takes effect on next session start)")
 
     if live:
-        ok, _, err = control_ok(session.control("set_model", model=model))
+        ok, err = session.set_model(model)
         if ok:
-            session.model = model
             store.update_binding(chat_id, model=model)
-            entry = _catalog_entry(catalog, model)
-            if entry and entry.get("resolvedModel"):
-                # the session only reports it on its next reply; show it now
-                session.resolved_model = entry["resolvedModel"]
-                bot.chat_models[chat_id] = entry["resolvedModel"]
-                bot.update_chat_description(chat, binding["session_id"], binding["cwd"])
             return f"model → {_describe_model(catalog, model)}"
-        return f"set_model failed: {err}"
+        if err != "unsupported":
+            return f"set_model failed: {err}"
     store.update_binding(chat_id, model=model)
     return f"model → {model} (takes effect on next session start)"
 
 
 def _cmd_mode(args, chat_id, chat, bot):
-    modes = ["auto", "plan", "acceptEdits", "manual", "dontAsk", "bypassPermissions"]
     binding = store.get_binding(chat_id)
+    modes = backends.get(binding.get("backend") if binding else None).permission_modes
     current = binding.get("permission_mode", bot.config["default_permission_mode"]) if binding else bot.config["default_permission_mode"]
 
     if not args:
@@ -244,12 +238,12 @@ def _cmd_mode(args, chat_id, chat, bot):
 
     session = bot.session_manager.get(chat_id)
     if session and session.alive:
-        ok, _, err = control_ok(session.control("set_permission_mode", mode=new_mode))
+        ok, err = session.set_permission_mode(new_mode)
         if ok:
-            session.permission_mode = new_mode
             store.update_binding(chat_id, permission_mode=new_mode)
             return f"mode → {new_mode}"
-        return f"set_permission_mode failed: {err}"
+        if err != "unsupported":
+            return f"set_permission_mode failed: {err}"
     store.update_binding(chat_id, permission_mode=new_mode)
     return f"mode → {new_mode} (takes effect on next session start)"
 
@@ -338,10 +332,9 @@ def _cmd_usage(args, chat_id, chat, bot):
         lines.append(f"session: {' · '.join(parts)}")
     session = bot.session_manager.get(chat_id)
     if session and session.alive:
-        ok, usage, _ = control_ok(session.control("get_context_usage"))
-        if ok:
-            tokens = usage.get("totalTokens", 0)
-            max_t = usage.get("maxTokens") or 1
+        ctx = session.context_usage()
+        if ctx:
+            tokens, max_t = ctx
             pct = tokens / max_t * 100
             lines.append(f"context: {tokens / 1000:.1f}k / {max_t / 1000:.0f}k ({pct:.0f}%)")
     tu = store.today_usage()
@@ -402,14 +395,12 @@ def _cmd_help(args, chat_id, chat, bot):
         "any other /command is passed through to Claude Code.",
     ]
     session = bot.session_manager.get(chat_id)
-    if session and session.init_data:
-        cmds = _get_init_list(session, "commands")
-        if cmds:
-            lines.append("")
-            lines.append("claude code commands:")
-            for c in cmds[:20]:
-                name = c if isinstance(c, str) else c.get("name", c.get("value", "?"))
-                lines.append(f"  /{name}")
+    cmds = session.slash_commands() if session else []
+    if cmds:
+        lines.append("")
+        lines.append(f"{session.label.lower()} commands:")
+        for name in cmds[:20]:
+            lines.append(f"  /{name}")
     return "\n".join(lines)
 
 
@@ -724,26 +715,6 @@ def _check_root(path: str, bot) -> bool:
         if path == root or path.startswith(root + "/"):
             return True
     return False
-
-
-def _get_init_list(session, key: str) -> list:
-    if not session.init_data:
-        return []
-    return session.init_data.get(key, [])
-
-
-def _scan_recent_sessions() -> list[tuple[str, str]]:
-    base = os.path.expanduser("~/.claude/projects")
-    results = []
-    try:
-        for f in sorted(glob.glob(f"{base}/**/*.jsonl", recursive=True),
-                        key=os.path.getmtime, reverse=True)[:20]:
-            sid = os.path.basename(f).removesuffix(".jsonl")
-            proj = os.path.dirname(f).removeprefix(base + "/")
-            results.append((sid, proj))
-    except Exception:
-        pass
-    return results
 
 
 HANDLERS = {

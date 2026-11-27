@@ -23,6 +23,7 @@ def init_db():
             model           TEXT,
             permission_mode TEXT,
             effort          TEXT,
+            backend         TEXT,
             verbose         INTEGER DEFAULT 1,
             name            TEXT,
             created_at      TEXT NOT NULL,
@@ -66,6 +67,11 @@ def init_db():
             updated_at TEXT NOT NULL
         );
     """)
+    # columns added after the first release: (table, column, declaration)
+    for table, col, decl in [("bindings", "backend", "TEXT")]:
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if col not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
     conn.commit()
     conn.close()
 

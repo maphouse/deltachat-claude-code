@@ -125,7 +125,10 @@ def _cmd_resume(args, chat_id, chat, bot):
                       name=binding.get("name") if binding else None)
     bot.spawn_session(chat_id, session_id, cwd, resume=True)
     bot.update_chat_description(chat, session_id, cwd)
-    return f"resumed session {session_id} in {cwd}"
+    msg = f"resumed session {session_id} in {cwd}"
+    if binding and binding["session_id"] != session_id:
+        msg += f"\nprevious: {binding['session_id']}"
+    return msg
 
 
 def _cmd_sessions(args, chat_id, chat, bot):

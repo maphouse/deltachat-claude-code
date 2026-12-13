@@ -65,6 +65,8 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
 
 - **Annotate responses for precision review.** Reply to any message with `/annotate` and that message opens inside a [small, secure in-chat artifact](https://webxdc.org/) you can comment on: tap words to select a phrase, comment on it, and
   send your notes back to the agent. The agent can then respond with a revised version within this in-chat app.
+  The agent can also open one itself: long or structured replies (markdown tables, options to choose between, drafts) arrive as an
+  artifact in that app instead of a wall of chat text.
 
 - **Teach it your project's routines.** After Claude works something out by
   hand (a database query, a citation workflow), send `/learn` and it saves a
@@ -100,7 +102,7 @@ store.py        SQLite: chat↔session bindings, per-turn usage tracking
 avatar.py       random identicon avatars for commissioned project chats
 transcribe.py   optional faster-whisper voice memo transcription
 tts.py          optional piper text-to-speech for /listen
-annotate.py     /annotate: webxdc annotation app (annotator/) ↔ Claude turns and revisions
+annotate.py     /annotate + <artifact>: webxdc annotation app (annotator/) ↔ Claude turns and revisions
 provision.py    one-time setup: config.toml, chatmail account, avatar, systemd unit,
                 owner invite link
 ```
@@ -223,7 +225,8 @@ it's talking over Delta Chat (concise replies, where attachments land). It's the
 `preamble` key in `config.toml`; the chat's name, sharing status and chat
 prompt are added after it, along with a fixed line telling Claude how to send
 files: a line of its reply that is just `<send>path</send>` is replaced by that
-file. A second fixed line tells Claude to fold corrections about a task into that
+file. Another explains `<artifact>…</artifact>`: a block the bot moves out of
+the reply and sends as an annotation app (rendered markdown, tables included). A further fixed line tells Claude to fold corrections about a task into that
 task's skill (see `/learn`) rather than into memory. `/prompt` with no arguments combines all layers, displaying the bot's entire prompt.
 
 ### Sharing chats with guests

@@ -41,6 +41,12 @@
   .ln.li { padding-left: 1.2em; text-indent: -1.2em; }
   .ln.code { font-family: ui-monospace, Menlo, monospace; font-size: 13px;
     background: var(--card); white-space: pre; overflow-x: auto; }
+  .tbl { overflow-x: auto; margin: .4em 0; }
+  .tbl table { border-collapse: collapse; font-size: 14px; line-height: 1.4; }
+  .tbl th, .tbl td { border: 1px solid var(--line); padding: 4px 8px;
+    vertical-align: top; text-align: left; }
+  .tbl th { background: var(--card); font-weight: 700; }
+  .tbl tr.sep { display: none; }
   .w { border-radius: 3px; cursor: pointer; }
   .w.b { font-weight: 700; }
   .w.c { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
@@ -157,7 +163,7 @@
       if (gap.indexOf("\n") >= 0) {
         var ls = text.lastIndexOf("\n", m.index - 1) + 1;
         var line = text.slice(ls, text.indexOf("\n", ls) < 0 ? text.length : text.indexOf("\n", ls));
-        if (/\n[ \t]*\n/.test(gap) || prevHead || /^\s*(#{1,6}\s|[-*•]\s|\d+[.)]\s)/.test(line)) para++;
+        if (/\n[ \t]*\n/.test(gap) || prevHead || /^\s*(#{1,6}\s|[-*•]\s|\d+[.)]\s|\|)/.test(line)) para++;
         prevHead = /^#{1,6}\s/.test(line);
       } else if (!out.length) {
         prevHead = /^#{1,6}\s/.test(text);
@@ -173,6 +179,23 @@
     return t.slice(words[a].s, words[b].e);
   }
 
+  // GFM table: a header row of |cells| directly above a |---|---| row.
+  var SEP_RE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+  function tableLines(lines) {
+    var isTab = new Array(lines.length).fill(0), fence = false;
+    for (var i = 0; i < lines.length; i++) {
+      if (/^\s*```/.test(lines[i])) { fence = !fence; continue; }
+      if (fence || isTab[i]) continue;
+      if (/\|/.test(lines[i]) && i + 1 < lines.length && SEP_RE.test(lines[i + 1]) &&
+          /\|/.test(lines[i + 1])) {
+        isTab[i] = 1; isTab[i + 1] = 2;   // 1 header, 2 separator, 3 body
+        for (var j = i + 2; j < lines.length && /\|/.test(lines[j]) && lines[j].trim(); j++)
+          isTab[j] = 3;
+      }
+    }
+    return isTab;
+  }
+
   function renderDoc() {
     var d = docs[curV];
     var root = $("doc");
@@ -186,11 +209,77 @@
     var text = d.text;
     words = tokenize(text);
     var lines = text.split("\n");
-    var off = 0, wi = 0, bold = false, code = false, fence = false;
-    lines.forEach(function (line) {
+    var isTab = tableLines(lines);
+    var off = 0, wi = 0, bold = false, code = false, fence = false, table = null;
+
+    // one word -> span; ** toggles bold, ` toggles inline code; markers are
+    // hidden, the raw text (and so the quote) keeps them.
+    function styled(span, raw) {
+      var startBold = bold, startCode = code;
+      var nb = (raw.match(/\*\*/g) || []).length;
+      var nc = (raw.match(/`/g) || []).length;
+      if (/^\*\*/.test(raw) || /^[(\["']?\*\*/.test(raw)) startBold = !bold;
+      if (/^[(\["']?`/.test(raw)) startCode = !code;
+      if (nb % 2) bold = !bold;
+      if (nc % 2) code = !code;
+      var shown = raw.replace(/\*\*/g, "").replace(/`/g, "");
+      if (startBold || bold) span.className += " b";
+      if (startCode || code) span.className += " c";
+      if (!shown) span.className += " mk";
+      span.textContent = shown;
+    }
+    function wordSpan(i) {
+      var span = document.createElement("span");
+      span.className = "w";
+      span.dataset.i = i;
+      return span;
+    }
+
+    function tableRow(line, lineStart, lineEnd, kind) {
+      if (kind === 1 || !table) {
+        var wrap = document.createElement("div");
+        wrap.className = "tbl";
+        table = document.createElement("table");
+        wrap.appendChild(table);
+        root.appendChild(wrap);
+      }
+      var tr = document.createElement("tr");
+      if (kind === 2) tr.className = "sep";
+      table.appendChild(tr);
+      var pipes = [];
+      for (var k = 0; k < line.length; k++)
+        if (line[k] === "|" && line[k - 1] !== "\\") pipes.push(lineStart + k);
+      var lead = /^\s*\|/.test(line) ? 1 : 0, trail = /\|\s*$/.test(line) ? 1 : 0;
+      var n = Math.max(1, pipes.length + 1 - lead - trail), cells = [];
+      for (var c = 0; c < n; c++) {
+        var td = document.createElement(kind === 1 ? "th" : "td");
+        tr.appendChild(td); cells.push(td);
+      }
+      bold = false; code = false;
+      while (wi < words.length && words[wi].s < lineEnd) {
+        var w = words[wi], raw = text.slice(w.s, w.e);
+        var core = raw.replace(/^\|+/, "").replace(/\|+$/, "");
+        var at = w.s + (raw.length - raw.replace(/^\|+/, "").length);
+        var ci = pipes.filter(function (q) { return q < at; }).length - lead;
+        ci = Math.max(0, Math.min(n - 1, ci));
+        var span = wordSpan(wi);
+        if (kind === 2 || !core) { span.className += " mk"; span.textContent = raw; }
+        else styled(span, core);
+        var cell = cells[ci];
+        if (cell.querySelector(".w:not(.mk)") && !span.classList.contains("mk"))
+          cell.appendChild(document.createTextNode(" "));
+        cell.appendChild(span);
+        wi++;
+      }
+    }
+
+    lines.forEach(function (line, li) {
+      var lineStart = off, lineEnd = off + line.length;
+      off = lineEnd + 1;
+      if (isTab[li]) { tableRow(line, lineStart, lineEnd, isTab[li]); return; }
+      table = null;
       var div = document.createElement("div");
       div.className = "ln";
-      var lineStart = off, lineEnd = off + line.length;
       var isFence = /^\s*```/.test(line);
       if (isFence) fence = !fence;
       if (!line.trim()) div.className += " blank";
@@ -204,37 +293,22 @@
         var prevMk = div.lastChild && div.lastChild.classList && div.lastChild.classList.contains("mk");
         if (w.s > pos && !prevMk) div.appendChild(document.createTextNode(text.slice(pos, w.s)));
         var raw = text.slice(w.s, w.e);
-        var span = document.createElement("span");
-        span.className = "w";
-        span.dataset.i = wi;
-        var shown = raw;
+        var span = wordSpan(wi);
         if (inCode || isFence) {
           if (isFence) span.className += " mk";
+          span.textContent = raw;
         } else if (w.s === lineStart && /^#{1,6}$/.test(raw) && div.className.indexOf(" h") >= 0) {
           span.className += " mk";
+          span.textContent = raw;
         } else {
-          // ** toggles bold, ` toggles inline code; markers are hidden, the
-          // raw text (and so the quote) keeps them.
-          var startBold = bold, startCode = code;
-          var nb = (raw.match(/\*\*/g) || []).length;
-          var nc = (raw.match(/`/g) || []).length;
-          if (/^\*\*/.test(raw) || /^[(\["']?\*\*/.test(raw)) startBold = !bold;
-          if (/^[(\["']?`/.test(raw)) startCode = !code;
-          if (nb % 2) bold = !bold;
-          if (nc % 2) code = !code;
-          shown = raw.replace(/\*\*/g, "").replace(/`/g, "");
-          if (startBold || bold) span.className += " b";
-          if (startCode || code) span.className += " c";
-          if (!shown) span.className += " mk";
+          styled(span, raw);
         }
-        span.textContent = shown;
         div.appendChild(span);
         pos = w.e;
         wi++;
       }
       if (lineEnd > pos) div.appendChild(document.createTextNode(text.slice(pos, lineEnd)));
       root.appendChild(div);
-      off = lineEnd + 1;
     });
     paintHighlights();
   }

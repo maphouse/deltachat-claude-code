@@ -211,8 +211,11 @@ class AgentBot:
             if etype == "assistant":
                 self._post_revisions(chat_id, event)
             sends = self._extract_sends(event) if etype == "assistant" else []
+            artifacts = self._extract_artifacts(event) if etype == "assistant" else []
             if etype in ("assistant", "result", "user"):
                 renderer.handle_event(event)
+            for body in artifacts:
+                self._send_artifact(chat_id, renderer, body)
             for path in sends:
                 b = store.get_binding(chat_id)
                 err = commands.send_file(renderer.chat, path, b["cwd"] if b else cwd, self)
@@ -249,7 +252,8 @@ class AgentBot:
         CLAUDE.md, never replaces it."""
         binding = store.get_binding(chat_id)
         name = binding.get("name") if binding else None
-        parts = [self.config["preamble"].strip(), SEND_FACT, SKILL_FACT]
+        parts = [self.config["preamble"].strip(), SEND_FACT, annotate.ARTIFACT_FACT,
+                 SKILL_FACT]
         facts = []
         if name:
             facts.append(f"This chat is named \"{name}\".")
@@ -325,6 +329,28 @@ class AgentBot:
                     note = revised
                 text = text.replace(f"\x00{i}\x00", note)
             block["text"] = text
+
+    @staticmethod
+    def _extract_artifacts(event: dict) -> list[str]:
+        """Strip <artifact> blocks from Claude's reply; returns their bodies."""
+        bodies = []
+        for block in event.get("message", {}).get("content", []):
+            if block.get("type") != "text" or "<artifact" not in block.get("text", ""):
+                continue
+            block["text"], found = annotate.extract_artifacts(block["text"])
+            bodies += found
+        return bodies
+
+    def _send_artifact(self, chat_id: int, renderer, body: str):
+        """Send an artifact as an annotation app; a bare <revision> then targets it."""
+        b = store.get_binding(chat_id)
+        try:
+            renderer._flush_buffer()
+            rid = annotate.start(renderer.chat, body, b["session_id"] if b else None)
+            self._active_review[chat_id] = rid
+        except Exception:
+            log.exception("sending artifact failed in chat %d", chat_id)
+            renderer.chat.send_text(body)
 
     @staticmethod
     def _extract_sends(event: dict) -> list[str]:

@@ -6,6 +6,9 @@ Protocol (webxdc status-update payloads):
   app  → bot  {type: "notes", id, v, notes: [{start, end, quote, comment}], by, name}
   bot  → app  {type: "ack",   id}               notes delivered to Claude
 Claude posts a new version by wrapping it in <revision review="N">…</revision>.
+
+Claude can also open one itself: an <artifact>…</artifact> block in a reply is
+taken out of the chat text and sent as a new app (same protocol from there on).
 """
 import json
 import logging
@@ -22,6 +25,29 @@ APP_DIR = Path(__file__).parent / "annotator"
 
 REVISION_RE = re.compile(
     r"<revision(?:\s+review=[\"']?#?(\d+)[\"']?)?\s*>\s*([\s\S]*?)\s*</revision>")
+
+ARTIFACT_RE = re.compile(r"<artifact\b[^>]*>\s*([\s\S]*?)\s*</artifact>\s*")
+
+ARTIFACT_FACT = (
+    "To hand the user a long or structured piece of writing (anything with markdown "
+    "tables, options or a plan for them to review, a long writeup), wrap it in "
+    "<artifact>…</artifact> in your reply. The block is taken out of the chat message "
+    "and sent as an app that renders the markdown (headings, lists, bold, code, tables) "
+    "and lets the user attach notes to any word or phrase; the notes come back to you as "
+    "a turn. Put a one-line summary outside the block. A bare <revision>…</revision> in a "
+    "later reply posts a new version into the most recent artifact.")
+
+
+def extract_artifacts(text: str) -> tuple[str, list[str]]:
+    """Pull <artifact> blocks out of a reply: (remaining text, [bodies])."""
+    found = []
+
+    def sub(m):
+        if m.group(1):
+            found.append(m.group(1))
+        return ""
+
+    return ARTIFACT_RE.sub(sub, text), found
 
 
 def build_xdc() -> Path:
@@ -41,8 +67,11 @@ def _title(text: str) -> str:
 
 
 def _doc_update(v: int, text: str, info: str = None) -> dict:
-    update = {"payload": {"type": "doc", "v": v, "text": text, "title": _title(text)},
+    title = _title(text)
+    update = {"payload": {"type": "doc", "v": v, "text": text, "title": title},
               "summary": f"v{v} · tap to annotate"}
+    if title:
+        update["document"] = title
     if info:
         update["info"] = info
     return update

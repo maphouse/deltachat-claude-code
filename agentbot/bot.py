@@ -118,13 +118,18 @@ RESET_TIME_RE = re.compile(
 )
 
 
-# The agentbot-wide system prompt every session gets; config.toml's `preamble`
-# replaces it. Chat name/sharing facts and the chat prompt are added after it.
+# The agentbot-wide system prompt every session gets. config.toml's `preamble_extra`
+# is appended to it (the usual way to add install-specific text); `preamble`
+# replaces it outright. Chat name/sharing facts and the chat prompt come after.
 DEFAULT_PREAMBLE = """\
 You are being used through agentbot: the user talks to you over Delta Chat (an \
 encrypted messenger), often from a phone. Each of your text replies is sent as a \
 chat message, so keep them concise; light markdown is fine but avoid wide tables \
 and long code dumps unless asked.
+Prefer an <artifact> over a long chat message: whenever a reply would be elaborate \
+(a markdown table, options or trade-offs for the user to choose between, a plan or \
+draft to review, anything longer than a few short paragraphs), put that part in an \
+artifact and keep the chat text to a line or two. Short answers stay in chat.
 Files the user sends are saved under .agentbot-inbox/ in the working directory and \
 appear as [attached: <path>]; voice memos arrive already transcribed.
 The user may reset this conversation with /clear; anything that should outlive it \
@@ -171,6 +176,8 @@ class AgentBot:
         # cwd's .claude/settings*.json decide; None is how that travels
         cfg["default_model"] = cfg.get("default_model") or None
         cfg.setdefault("preamble", DEFAULT_PREAMBLE)
+        if cfg.get("preamble_extra", "").strip():
+            cfg["preamble"] = cfg["preamble"].rstrip() + "\n" + cfg["preamble_extra"].strip()
         cfg["admin_fingerprints"] = {fp.replace(" ", "").upper()
                                      for fp in cfg.get("admin_fingerprints", [])}
         if "admin_addresses" in cfg:

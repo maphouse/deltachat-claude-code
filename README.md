@@ -221,8 +221,10 @@ Several chats can point at the same directory, so a chat can also carry its own 
   only; Change it later with `/model`.
 
 Every session also gets a basic **preamble**, an agentbot-wide system prompt telling Claude
-it's talking over Delta Chat (concise replies, where attachments land). It's the
-`preamble` key in `config.toml`; the chat's name, sharing status and chat
+it's talking over Delta Chat (concise replies, artifacts for long answers, where
+attachments land). It's built in and kept up to date with upgrades; add
+install-specific text with `preamble_extra` in `config.toml`, or replace it outright
+with `preamble`. The chat's name, sharing status and chat
 prompt are added after it, along with a fixed line telling Claude how to send
 files: a line of its reply that is just `<send>path</send>` is replaced by that
 file. Another explains `<artifact>…</artifact>`: a block the bot moves out of

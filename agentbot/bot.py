@@ -15,7 +15,7 @@ from deltachat_rpc_client import Client, DeltaChat, Rpc, events
 from deltachat_rpc_client.const import ChatType, SpecialContactId
 from deltachat_rpc_client.events import EventType
 
-from . import annotate, backends, commands, ipc, store
+from . import annotate, autoclear, backends, commands, ipc, store
 
 # The RPC server may emit event types newer than the Python client knows about
 # (e.g. IncomingWebxdcNotify). Patch the event loop to skip unknown types
@@ -174,7 +174,7 @@ class AgentBot:
         for key, value in {"allowed_roots": [home], "default_cwd": home,
                            "default_permission_mode": "bypassPermissions",
                            "max_live_sessions": 3, "idle_timeout_min": 30,
-                           "verbose_tools": True}.items():
+                           "verbose_tools": True, "autoclear_idle_hours": 24}.items():
             cfg.setdefault(key, value)
         # an empty default_model means "don't pass --model at all", letting the
         # cwd's .claude/settings*.json decide; None is how that travels
@@ -572,6 +572,10 @@ class AgentBot:
                 renderer.react_done(error=True)
                 return False
 
+        note = autoclear.take_note(chat_id)
+        if note:   # first turn after an idle auto-clear: say so, and where the old context is
+            chat.send_text(note[0])
+            text = f"{note[1]}\n{text}"
         if not dispatched:
             self.dispatcher.turn_started(chat_id)
         session.send_user(text)
@@ -722,6 +726,7 @@ class AgentBot:
             account = accounts[0]
             log.info("running as %s", account.get_config("addr"))
             self.account = account
+            autoclear.start(self)
             try:
                 self.ipc.start()
             except OSError:

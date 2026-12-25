@@ -97,6 +97,13 @@ def set_setting(key: str, value: str):
     conn.close()
 
 
+def delete_setting(key: str):
+    conn = _connect()
+    conn.execute("DELETE FROM settings WHERE key = ?", (key,))
+    conn.commit()
+    conn.close()
+
+
 def now_iso():
     return datetime.now(timezone.utc).isoformat()
 

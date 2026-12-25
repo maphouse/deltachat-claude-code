@@ -1,11 +1,11 @@
 """Auto-clear idle chats, keeping a transcript. OPTIONAL: off unless config.toml sets
 `autoclear_idle_hours` above 0 (the default is 0).
 
-A chat whose Claude session has had no activity for `autoclear_idle_hours` gets its session saved as markdown under `transcript_dir` (default
-~/.local/share/agentbot/transcripts/, outside every project repo, so transcripts are
-never committed), in a folder mirroring the session's cwd relative to the home dir
-(`_home` for ~ itself). Then the chat is rotated to a fresh session id, the same as
-/clear but without starting a process: the next message starts it.
+A chat whose Claude session has had no activity for `autoclear_idle_hours` gets its
+session saved as markdown in the chat's own project folder, `<cwd>/.agentbot/transcripts/`.
+`.agentbot/` gets a `.gitignore` holding `*` when it's created, so no repo commits it
+(whatever the user's git config). Then the chat is rotated to a fresh session id, the
+same as /clear but without starting a process: the next message starts it.
 
 Nothing is posted when that happens (no notifications at odd hours). The chat's next
 turn gets a one-line notice in the chat and a hint at the top of the prompt saying where
@@ -40,20 +40,17 @@ def session_file(session_id: str) -> Path | None:
     return Path(hits[0]) if hits else None
 
 
-def transcript_root(config) -> Path:
-    return Path(os.path.expanduser(config.get("transcript_dir")
-                                   or "~/.local/share/agentbot/transcripts"))
-
-
-def transcript_folder(config, cwd: str) -> Path:
-    """<root>/<cwd relative to ~>, `_home` for ~ itself, `_abs/<path>` outside it."""
-    home, cwd = Path.home().resolve(), Path(cwd).resolve()
-    try:
-        rel = cwd.relative_to(home)
-        sub = Path("_home") if str(rel) == "." else rel
-    except ValueError:
-        sub = Path("_abs") / cwd.relative_to(cwd.anchor)
-    return transcript_root(config) / sub
+def transcript_folder(cwd: str) -> Path:
+    """<cwd>/.agentbot/transcripts, creating .agentbot/ with a `*` .gitignore so git
+    never picks it up (even in a repo with no ignore rule for it)."""
+    base = Path(cwd) / ".agentbot"
+    base.mkdir(exist_ok=True)
+    ignore = base / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("# agentbot's local files (chat transcripts): never commit\n*\n")
+    folder = base / "transcripts"
+    folder.mkdir(exist_ok=True)
+    return folder
 
 
 def _tz(config):
@@ -149,8 +146,7 @@ def save_transcript(config, binding: dict, chat_name: str, path: Path) -> Path |
     if not turns:
         return None
     mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).astimezone(tz)
-    folder = transcript_folder(config, binding["cwd"])
-    folder.mkdir(parents=True, exist_ok=True)
+    folder = transcript_folder(binding["cwd"])
     out = folder / f"{mtime:%Y-%m-%d %H%M} {_slug(chat_name)} {binding['session_id'][:8]}.md"
     out.write_text(md, encoding="utf-8")
     return out

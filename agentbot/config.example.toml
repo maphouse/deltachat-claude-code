@@ -32,12 +32,12 @@ idle_timeout_min = 30
 
 # Auto-clear (optional, OFF by default). Set a number of hours, e.g. 24, to have a
 # chat that sat idle that long saved as a markdown transcript and then cleared like
-# /clear, so its next message starts a fresh session. Transcripts go to
-# transcript_dir/<cwd relative to ~>/, outside your repos; the next turn in the chat
-# says where, and Claude is told it may read it if it needs the earlier context.
+# /clear, so its next message starts a fresh session. Transcripts go in the chat's
+# project folder, <cwd>/.agentbot/transcripts/ (.agentbot/ carries a `*` .gitignore,
+# so git never commits it); the next turn in the chat says where, and Claude is told
+# it may read it if it needs the earlier context.
 # 0 = off: sessions are kept until you /clear or /new them yourself.
 autoclear_idle_hours = 0
-# transcript_dir = "~/.local/share/agentbot/transcripts"
 # Time zone for transcript dates and file names (default: the system's).
 # timezone = "America/Toronto"
 

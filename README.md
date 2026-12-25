@@ -366,8 +366,12 @@ subscription. `/unshare` (or removing someone from the group) cuts off access ri
   (e.g. `autoclear_idle_hours = 24`; `0`, the default, keeps it off) and restart the bot.
   A chat idle that long then has its session saved as a markdown transcript (your
   messages, Claude's text and thinking, one line per tool call) under
-  `~/.local/share/agentbot/transcripts/<cwd relative to ~>/` (change with
-  `transcript_dir`), outside your repos, and is cleared like `/clear`. Nothing is posted
+  `.agentbot/transcripts/` in the chat's own project folder, and is cleared like `/clear`.
+  The bot creates `.agentbot/` with a `.gitignore` containing `*`, so git never commits a
+  transcript even in a repo that knows nothing about it; for belt and braces you can also
+  add `.agentbot/` to your global git excludes
+  (`git config --global core.excludesFile ~/.config/git/ignore`, then add the line
+  `.agentbot/` to that file), which also covers a home folder tracked as a repo. Nothing is posted
   at that moment; the chat's next turn starts with a one-line notice, and Claude is told
   where the transcript is in case it needs the earlier context. Chats with a turn
   running or dispatches queued are never cleared. `timezone` sets the zone used for

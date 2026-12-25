@@ -17,6 +17,8 @@ This is not an API wrapper or chatbot skin. It bridges the real `claude` binary 
 - Session portability: resume chat sessions in a terminal and vice versa
 - Image and file analysis; Claude can send generated files (screenshots, PDFs) back to the chat on request, or fetch them with `/send`
 - Concurrent session management with idle reaping
+- `agentbot chats` / `agentbot dispatch`: a local socket lets one session hand a turn to another chat (coordinator pattern), queued per chat
+- `/verbose full` shows tool inputs, thinking and command output in full, to follow delegated work
 - Runs as a systemd service on any Linux machine
 
 ## Use cases

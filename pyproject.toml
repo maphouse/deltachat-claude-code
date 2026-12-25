@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deltachat-claude-code"
-version = "0.1.32"
+version = "0.1.33"
 description = "Access Claude Code from your phone — full CLI sessions over Delta Chat"
 readme = "README.md"
 license = "MIT"
@@ -51,6 +51,7 @@ Repository = "https://github.com/maphouse/deltachat-claude-code"
 [project.scripts]
 deltachat-claude-code = "agentbot.bot:main"
 deltachat-claude-code-provision = "agentbot.provision:main"
+agentbot = "agentbot.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["agentbot*"]

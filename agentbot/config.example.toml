@@ -30,7 +30,9 @@ max_live_sessions = 3
 # The session can still be resumed on the next message.
 idle_timeout_min = 30
 
-# Show tool calls and thinking in chat messages.
+# Tool calls and thinking in chat messages, for new chats (each chat can change it
+# with /verbose): true = tool calls abridged plus short thinking, "full" = tool
+# inputs, thinking and command output shown whole (capped), false = tool names only.
 verbose_tools = true
 
 # Preamble: agentbot has a built-in system prompt, appended (via

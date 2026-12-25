@@ -22,14 +22,34 @@ DEFAULT_TOOL_ICON = "\U0001f527"
 
 MAX_MSG_LEN = 4000
 MAX_TOOL_OUTPUT = 12000
+# verbose "full": tool inputs and thinking shown whole, up to these caps
+MAX_FULL_INPUT = 3000
+MAX_FULL_OUTPUT = 1500
+
+# verbosity levels (bindings.verbose / config verbose_tools)
+OFF, ON, FULL = 0, 1, 2
+
+
+def parse_verbosity(value) -> int:
+    """true/false/"full" (config) or 0/1/2 (database) → OFF/ON/FULL."""
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v == "full":
+            return FULL
+        return ON if v in ("on", "true", "1", "yes") else OFF
+    if value is True:
+        return ON
+    return max(OFF, min(FULL, int(value or 0)))
 BUFFER_FLUSH_LINES = 10
 BUFFER_FLUSH_SECONDS = 10.0
 
 
 class ChatRenderer:
-    def __init__(self, chat, verbose: bool = True):
+    def __init__(self, chat, verbose: int = ON):
         self.chat = chat
-        self.verbose = verbose
+        # OFF: tool calls listed only; ON: + thinking, abridged; FULL: tool inputs,
+        # thinking and Bash output shown whole (capped), to follow delegated work
+        self.verbose = parse_verbosity(verbose)
         self._buffer: list[str] = []
         self._lock = threading.Lock()
         self._flush_timer = None
@@ -97,7 +117,9 @@ class ChatRenderer:
             elif btype == "thinking":
                 if self.verbose:
                     text = block.get("thinking", "").strip()
-                    if text:
+                    if text and self.verbose >= FULL:
+                        self._append_buffer(f"\U0001f4ad {_cap(text, MAX_FULL_INPUT)}")
+                    elif text:
                         short = text[:200] + ("..." if len(text) > 200 else "")
                         self._append_buffer(f"\U0001f4ad {short}")
 
@@ -109,8 +131,11 @@ class ChatRenderer:
                     self._pending_tools[tool_id] = tool_name
                 tool_input = block.get("input", {})
                 icon = TOOL_ICONS.get(tool_name, DEFAULT_TOOL_ICON)
-                desc = _tool_summary(tool_name, tool_input)
-                self._append_buffer(f"{icon} {tool_name} · {desc}")
+                if self.verbose >= FULL:
+                    self._append_buffer(f"{icon} {tool_name}\n{_tool_full(tool_name, tool_input)}")
+                else:
+                    desc = _tool_summary(tool_name, tool_input)
+                    self._append_buffer(f"{icon} {tool_name} · {desc}")
 
     def _handle_tool_result(self, event: dict):
         message = event.get("message", {})
@@ -123,7 +148,8 @@ class ChatRenderer:
             tool_id = block.get("tool_use_id", "")
             tool_name = self._pending_tools.pop(tool_id, "")
 
-            if not self._show_bash_output:
+            full_bash = self.verbose >= FULL and tool_name == "Bash"
+            if not self._show_bash_output and not full_bash:
                 continue
             if tool_name not in ("Bash", "Read"):
                 continue
@@ -140,6 +166,12 @@ class ChatRenderer:
                 continue
 
             is_error = block.get("is_error", False)
+
+            if not self._show_bash_output:
+                # full verbosity: output joins the tool log, short
+                self._append_buffer(("⚠️ " if is_error else "↳ ")
+                                    + _cap(content.strip(), MAX_FULL_OUTPUT))
+                continue
 
             if len(content) > MAX_TOOL_OUTPUT:
                 content = content[:MAX_TOOL_OUTPUT] + "\n… (truncated)"
@@ -233,6 +265,34 @@ def _split_text(text: str, max_len: int) -> list[str]:
         chunks.append(text[:split_at])
         text = text[split_at:].lstrip("\n")
     return chunks
+
+
+def _cap(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n… (+{len(text) - limit} chars)"
+
+
+def _tool_full(name: str, inp: dict) -> str:
+    """A tool call's input in full (capped), as plain text: Delta Chat shows
+    messages as plain text, so no markdown fences."""
+    if name == "Bash":
+        body = inp.get("command", "")
+        if inp.get("description"):
+            body = f"# {inp['description']}\n{body}"
+    elif name == "Edit":
+        body = (f"{inp.get('file_path', '?')}\n--- old\n{inp.get('old_string', '')}"
+                f"\n+++ new\n{inp.get('new_string', '')}")
+    elif name == "Write":
+        body = f"{inp.get('file_path', '?')}\n{inp.get('content', '')}"
+    elif name == "Read":
+        body = inp.get("file_path", "?")
+        if inp.get("offset") or inp.get("limit"):
+            body += f" (from line {inp.get('offset', 1)}, {inp.get('limit', 'all')} lines)"
+    else:
+        import json
+        body = json.dumps(inp, indent=1, ensure_ascii=False)
+    return _cap(body, MAX_FULL_INPUT)
 
 
 def _tool_summary(name: str, inp: dict) -> str:

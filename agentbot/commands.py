@@ -296,12 +296,13 @@ def _cmd_verbose(args, chat_id, chat, bot):
     renderer = bot.get_renderer(chat_id)
     if not renderer:
         return "no active session"
+    from .render import FULL, OFF, ON, parse_verbosity
     if not args:
-        renderer.verbose = not renderer.verbose
+        renderer.verbose = OFF if renderer.verbose else ON
     else:
-        renderer.verbose = args.lower() in ("on", "true", "1", "yes")
-    state = "on" if renderer.verbose else "off"
-    store.update_binding(chat_id, verbose=1 if renderer.verbose else 0)
+        renderer.verbose = parse_verbosity(args)
+    state = {OFF: "off", ON: "on", FULL: "full"}[renderer.verbose]
+    store.update_binding(chat_id, verbose=renderer.verbose)
     return f"verbose → {state}"
 
 
@@ -374,7 +375,8 @@ def _cmd_help(args, chat_id, chat, bot):
         "  /mode [name]       — show/cycle/set permission mode",
         "  /cwd [path]        — show/change working directory",
         "  /effort [level]    — show/set effort level",
-        "  /verbose [on|off]  — toggle tool/thinking visibility",
+        "  /verbose [on|off|full]  — tool/thinking visibility; full shows tool inputs,"
+        " thinking and command output whole",
         "  /maxsessions [n]   — show/set max concurrent sessions",
         "  /continue-after-reset — auto-continue after rate limit resets",
         "",

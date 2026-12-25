@@ -15,7 +15,7 @@ from deltachat_rpc_client import Client, DeltaChat, Rpc, events
 from deltachat_rpc_client.const import ChatType, SpecialContactId
 from deltachat_rpc_client.events import EventType
 
-from . import annotate, backends, commands, store
+from . import annotate, backends, commands, ipc, store
 
 # The RPC server may emit event types newer than the Python client knows about
 # (e.g. IncomingWebxdcNotify). Patch the event loop to skip unknown types
@@ -41,7 +41,7 @@ def _safe_process_events(self, until_func=None, until_event=False):
             return event
 
 Client._process_events = _safe_process_events
-from .render import ChatRenderer
+from .render import ChatRenderer, parse_verbosity
 from .backends import AgentSession
 from .session import SessionManager
 from .transcribe import transcribe, NOT_INSTALLED
@@ -142,6 +142,7 @@ class AgentBot:
         self.account = None
         self.config = self._load_config()
         store.init_db()
+        store.DEFAULT_VERBOSE = parse_verbosity(self.config["verbose_tools"])
         self.config["admin_fingerprints"] |= _claimed_owners()
         self.session_manager = SessionManager(
             max_live=self.config["max_live_sessions"],
@@ -158,6 +159,9 @@ class AgentBot:
         self._active_review: dict[int, int] = {}
         # contact id -> key fingerprint; fixed for a contact's lifetime
         self._fingerprints: dict[int, str | None] = {}
+        # local control socket: `agentbot chats` / `agentbot dispatch`
+        self.ipc = ipc.Server(self, BOT_DIR)
+        self.dispatcher = self.ipc.dispatcher
 
     def _load_config(self) -> dict:
         try:
@@ -233,6 +237,8 @@ class AgentBot:
                 self._log_rate_limit_result(chat_id, event)
             if etype == "assistant":
                 self._check_rate_limit(chat_id, event)
+            if etype in ("assistant", "result"):
+                self.dispatcher.on_event(chat_id, event, artifacts)
 
         def on_model(resolved):
             if self.chat_models.get(chat_id) == resolved:
@@ -243,6 +249,8 @@ class AgentBot:
                 self.update_chat_description(self.account.get_chat_by_id(chat_id),
                                              b["session_id"], b["cwd"])
 
+        # a new process: turns the old one had in flight will never finish
+        self.dispatcher.session_reset(chat_id)
         session_cls = backends.get(binding.get("backend") if binding else None)
         session = session_cls(
             session_id=session_id, cwd=cwd, model=model,
@@ -423,6 +431,7 @@ class AgentBot:
                 )
         if session and session.alive:
             renderer._send_text("⏰ auto-continuing after rate limit reset")
+            self.dispatcher.turn_started(chat_id)
             session.send_user("continue where you left off")
         else:
             renderer._send_text("⏰ auto-continue failed — session not available")
@@ -467,8 +476,9 @@ class AgentBot:
         renderer = self._renderers.get(chat_id)
         if not renderer:
             binding = store.get_binding(chat_id)
-            verbose = bool(binding.get("verbose", self.config["verbose_tools"])) if binding else self.config["verbose_tools"]
-            renderer = ChatRenderer(chat, verbose=verbose)
+            default = parse_verbosity(self.config["verbose_tools"])
+            stored = binding.get("verbose") if binding else None
+            renderer = ChatRenderer(chat, verbose=default if stored is None else stored)
             self._renderers[chat_id] = renderer
         return renderer
 
@@ -541,8 +551,9 @@ class AgentBot:
         if text:
             self._deliver(chat_id, chat, text)
 
-    def _deliver(self, chat_id: int, chat, text: str) -> bool:
-        """Hand a user turn to the chat's session, starting or reviving it."""
+    def _deliver(self, chat_id: int, chat, text: str, dispatched: bool = False) -> bool:
+        """Hand a user turn to the chat's session, starting or reviving it.
+        `dispatched`: the dispatcher has already recorded the turn's owner."""
         renderer = self._ensure_renderer(chat_id, chat)
         session = self._ensure_session(chat_id, chat)
         if not session:
@@ -561,8 +572,33 @@ class AgentBot:
                 renderer.react_done(error=True)
                 return False
 
+        if not dispatched:
+            self.dispatcher.turn_started(chat_id)
         session.send_user(text)
         return True
+
+    def deliver_dispatch(self, job) -> bool:
+        """Run a dispatched prompt in its chat as if the owner had typed it,
+        behind a visible line saying where it came from."""
+        chat = self.account.get_chat_by_id(job.chat_id)
+        self._cancel_continue(job.chat_id)
+        renderer = self._ensure_renderer(job.chat_id, chat)
+        renderer._flush_buffer()
+        msg = chat.send_text(f"↪ from {job.label}:\n{job.prompt}")
+        renderer.set_inbound(msg.id)
+        renderer.react_receipt()
+        text = (f"[dispatched from {job.label}: the final text of your reply goes back "
+                f"to it as the result]\n{job.prompt}")
+        return self._deliver(job.chat_id, chat, text, dispatched=True)
+
+    def chat_gone(self, chat_id: int) -> bool:
+        """The chat no longer exists for the bot (deleted, or the bot was removed)."""
+        try:
+            chat = self.account.get_chat_by_id(chat_id)
+            chat.get_basic_snapshot()
+            return not chat.can_send()
+        except Exception:
+            return True
 
     def quoted_text(self, chat_id: int, msg_id: int | None, fallback: str | None) -> str | None:
         """The full text of a quoted message: the whole reply if it was one
@@ -686,6 +722,10 @@ class AgentBot:
             account = accounts[0]
             log.info("running as %s", account.get_config("addr"))
             self.account = account
+            try:
+                self.ipc.start()
+            except OSError:
+                log.exception("control socket unavailable; chats/dispatch disabled")
             if not self.config["admin_fingerprints"]:
                 log.warning("no owner yet — the first person to open this invite "
                             "link in Delta Chat becomes the owner: %s",

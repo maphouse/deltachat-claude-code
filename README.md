@@ -103,6 +103,8 @@ avatar.py       random identicon avatars for commissioned project chats
 transcribe.py   optional faster-whisper voice memo transcription
 tts.py          optional piper text-to-speech for /listen
 annotate.py     /annotate + <artifact>: webxdc annotation app (annotator/) ↔ Claude turns and revisions
+ipc.py          local control socket (agentbot.sock, mode 600): chat listing, dispatch queue
+cli.py          `agentbot chats` / `agentbot dispatch`, the socket's command-line client
 provision.py    one-time setup: config.toml, chatmail account, avatar, systemd unit,
                 owner invite link
 ```
@@ -278,7 +280,7 @@ These commands control the Claude Code session from inside a persistent chat.
 | `/mode [name]` | Show, set, or cycle permission mode |
 | `/cwd [path]` | Show or change working directory |
 | `/effort [level]` | Show or set effort (low, medium, high, xhigh, max) |
-| `/verbose [on\|off]` | Toggle tool and thinking visibility in chat |
+| `/verbose [on\|off\|full]` | Tool and thinking visibility: `on` lists tool calls abridged, `full` shows tool inputs, thinking and command output whole (capped), `off` lists tools only |
 | `/maxsessions [n]` | Show or set max concurrent Claude subprocesses |
 | `/continue-after-reset` | Toggle auto-continue after rate limit resets |
 
@@ -293,6 +295,32 @@ These commands control the Claude Code session from inside a persistent chat.
 | `/annotate` | Reply to a message to annotate it word by word in an in-chat app |
 | `/help` | All bot commands plus Claude Code's own command list |
 
+### Dispatching into chats from the command line
+
+A running bot listens on a local Unix socket, `agentbot.sock` in its directory (mode 600,
+so only the bot's own user can connect; no network listener). The `agentbot` command
+talks to it, which lets one Claude session hand work to another chat: a "coordinator"
+chat routes requests to the chat that owns each project.
+
+```sh
+agentbot chats [--json] [--prompts]     # every chat: id, status, last use, name, directory
+agentbot dispatch <chat> "<prompt>"     # one turn in that chat; prints its final text
+agentbot dispatch qq - < prompt.txt     # prompt from stdin
+agentbot dispatch ~/project "…" --no-wait --from planner
+```
+
+- `<chat>` is a chat name, a chat id, or a working directory, tried in that order. If
+  several chats match, the command fails and lists them by id.
+- The turn runs exactly as if the owner had typed it: the chat's session is resumed (or
+  started in its directory), everything appears in that chat as usual behind a line
+  `↪ from coordinator: <prompt>`, and the final text of the reply is printed.
+- A chat already working on a turn queues dispatches (first in, first out) and runs each
+  when the previous turn ends; the command says so on stderr and waits, or returns at once
+  with `--no-wait`.
+- Exit codes: 0 done, 1 the turn or the request failed, 2 the bot can't be reached.
+- `agentbot chats` still lists chats from the database when the bot isn't running
+  (status unknown). The bot directory comes from `--dir`, `$AGENTBOT_DIR`, or the one the
+  running bot recorded in `~/.local/state/agentbot/bot-dir`.
 
 ## Security
 

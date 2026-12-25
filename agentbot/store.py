@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DB_PATH = Path.cwd() / "agentbot.db"
+# verbosity a new chat starts with (0 off, 1 on, 2 full); the bot sets it from
+# config verbose_tools at startup
+DEFAULT_VERBOSE = 1
 
 
 def _connect():
@@ -111,8 +114,8 @@ def set_binding(chat_id: int, session_id: str, cwd: str, model: str,
     now = now_iso()
     conn.execute("""
         INSERT INTO bindings (chat_id, session_id, cwd, model, permission_mode,
-                              effort, name, created_at, last_used)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              effort, name, created_at, last_used, verbose)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(chat_id) DO UPDATE SET
             session_id = excluded.session_id,
             cwd = excluded.cwd,
@@ -121,7 +124,8 @@ def set_binding(chat_id: int, session_id: str, cwd: str, model: str,
             effort = excluded.effort,
             name = excluded.name,
             last_used = excluded.last_used
-    """, (chat_id, session_id, cwd, model, permission_mode, effort, name, now, now))
+    """, (chat_id, session_id, cwd, model, permission_mode, effort, name, now, now,
+          DEFAULT_VERBOSE))
     conn.commit()
     conn.close()
 

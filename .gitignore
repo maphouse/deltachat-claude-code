@@ -12,3 +12,4 @@ build/
 venv/
 voices/
 agentbot.service
+agentbot.sock

@@ -99,7 +99,7 @@ session.py      Session wraps `claude -p --stream-json` subprocess; SessionManag
 render.py       stream-json events → coalesced DC messages + emoji reactions (⏳/✅/❌)
 commands.py     slash router: /new, /clear, /exit, /resume, /model, /mode, /commission, etc.
 store.py        SQLite: chat↔session bindings, per-turn usage tracking
-autoclear.py    saves an idle chat's session as a markdown transcript, then clears it
+autoclear.py    optional (off by default): saves an idle chat's session as a markdown transcript, then clears it
 avatar.py       random identicon avatars for commissioned project chats
 transcribe.py   optional faster-whisper voice memo transcription
 tts.py          optional piper text-to-speech for /listen
@@ -360,13 +360,18 @@ subscription. `/unshare` (or removing someone from the group) cuts off access ri
 - **Idle reaping** (default 30 minutes). Inactive sessions are terminated to free
   memory (~300 MB per subprocess). The session resumes transparently when you send
   the next message. Configure with `idle_timeout_min` in `config.toml`.
-- **Auto-clear** (default 24 hours, `autoclear_idle_hours`, 0 = off). A chat idle that long
-  has its session saved as a markdown transcript (your messages, Claude's text and
-  thinking, one line per tool call) under `~/.local/share/agentbot/transcripts/<cwd
-  relative to ~>/`, outside your repos, and is then cleared like `/clear`. Nothing is
-  posted at that moment; the chat's next turn starts with a one-line notice, and Claude
-  is told where the transcript is in case it needs the earlier context. Chats with a
-  turn running or dispatches queued are never cleared.
+- **Auto-clear: optional, off by default.** Out of the box a chat keeps its session
+  (and its context) until you `/clear` or `/new` it; nothing is cleared for you. If you'd
+  rather start fresh after a quiet spell, set `autoclear_idle_hours` in `config.toml`
+  (e.g. `autoclear_idle_hours = 24`; `0`, the default, keeps it off) and restart the bot.
+  A chat idle that long then has its session saved as a markdown transcript (your
+  messages, Claude's text and thinking, one line per tool call) under
+  `~/.local/share/agentbot/transcripts/<cwd relative to ~>/` (change with
+  `transcript_dir`), outside your repos, and is cleared like `/clear`. Nothing is posted
+  at that moment; the chat's next turn starts with a one-line notice, and Claude is told
+  where the transcript is in case it needs the earlier context. Chats with a turn
+  running or dispatches queued are never cleared. `timezone` sets the zone used for
+  transcript dates.
 - Messages are split at 4000 chars
 
 ## Known limitations

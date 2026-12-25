@@ -30,11 +30,13 @@ max_live_sessions = 3
 # The session can still be resumed on the next message.
 idle_timeout_min = 30
 
-# Auto-clear: a chat idle this many hours gets its session saved as a markdown
-# transcript and is then cleared like /clear (0 = never). Transcripts go to
+# Auto-clear (optional, OFF by default). Set a number of hours, e.g. 24, to have a
+# chat that sat idle that long saved as a markdown transcript and then cleared like
+# /clear, so its next message starts a fresh session. Transcripts go to
 # transcript_dir/<cwd relative to ~>/, outside your repos; the next turn in the chat
 # says where, and Claude is told it may read it if it needs the earlier context.
-autoclear_idle_hours = 24
+# 0 = off: sessions are kept until you /clear or /new them yourself.
+autoclear_idle_hours = 0
 # transcript_dir = "~/.local/share/agentbot/transcripts"
 # Time zone for transcript dates and file names (default: the system's).
 # timezone = "America/Toronto"

@@ -1,7 +1,7 @@
-"""Auto-clear idle chats, keeping a transcript.
+"""Auto-clear idle chats, keeping a transcript. OPTIONAL: off unless config.toml sets
+`autoclear_idle_hours` above 0 (the default is 0).
 
-A chat whose Claude session has had no activity for `autoclear_idle_hours` (config;
-0 = off) gets its session saved as markdown under `transcript_dir` (default
+A chat whose Claude session has had no activity for `autoclear_idle_hours` gets its session saved as markdown under `transcript_dir` (default
 ~/.local/share/agentbot/transcripts/, outside every project repo, so transcripts are
 never committed), in a folder mirroring the session's cwd relative to the home dir
 (`_home` for ~ itself). Then the chat is rotated to a fresh session id, the same as

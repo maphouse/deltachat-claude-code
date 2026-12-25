@@ -174,7 +174,7 @@ class AgentBot:
         for key, value in {"allowed_roots": [home], "default_cwd": home,
                            "default_permission_mode": "bypassPermissions",
                            "max_live_sessions": 3, "idle_timeout_min": 30,
-                           "verbose_tools": True, "autoclear_idle_hours": 24}.items():
+                           "verbose_tools": True, "autoclear_idle_hours": 0}.items():
             cfg.setdefault(key, value)
         # an empty default_model means "don't pass --model at all", letting the
         # cwd's .claude/settings*.json decide; None is how that travels

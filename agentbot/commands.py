@@ -123,7 +123,7 @@ def _cmd_resume(args, chat_id, chat, bot):
                       binding.get("permission_mode", bot.config["default_permission_mode"]) if binding else bot.config["default_permission_mode"],
                       effort=binding.get("effort") if binding else None,
                       name=binding.get("name") if binding else None)
-    bot.spawn_session(chat_id, session_id, cwd, resume=True)
+    # resumed by the next turn (bot._ensure_session), which falls back if it can't
     bot.update_chat_description(chat, session_id, cwd)
     msg = f"resumed session {session_id} in {cwd}"
     if binding and binding["session_id"] != session_id:
@@ -263,11 +263,7 @@ def _cmd_cwd(args, chat_id, chat, bot):
         return f"directory not found: {new_cwd}"
     if not binding:
         return "no session bound — use /new first"
-    session = bot.session_manager.get(chat_id)
-    sid = binding["session_id"]
-    if session and session.alive:
-        session.terminate()
-    bot.spawn_session(chat_id, sid, new_cwd, resume=True)
+    bot.session_manager.remove(chat_id)   # the next turn resumes it in new_cwd
     store.update_binding(chat_id, cwd=new_cwd)
     return f"cwd → {new_cwd} (session resumed)"
 
@@ -283,12 +279,8 @@ def _cmd_effort(args, chat_id, chat, bot):
     binding = store.get_binding(chat_id)
     if not binding:
         return "no session bound — use /new first"
-    session = bot.session_manager.get(chat_id)
-    sid = binding["session_id"]
-    if session and session.alive:
-        session.terminate()
+    bot.session_manager.remove(chat_id)   # the next turn resumes it with the new effort
     store.update_binding(chat_id, effort=level)
-    bot.spawn_session(chat_id, sid, binding["cwd"], resume=True)
     return f"effort → {level} (session restarted)"
 
 

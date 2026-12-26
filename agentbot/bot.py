@@ -217,8 +217,17 @@ class AgentBot:
         if not renderer:
             return None
 
+        # A resumed process is on probation until _resume_session() confirms it:
+        # a failed --resume still emits an is_error result before exiting, which
+        # would otherwise close the turn about to go to the fresh session.
+        gate = {"open": not resume}
+
         def on_event(event):
             etype = event.get("type")
+            if not gate["open"]:
+                log.info("dropping %s event from unconfirmed resume of %s",
+                         etype, session_id[:8])
+                return
             if etype == "assistant":
                 self._post_revisions(chat_id, event)
             sends = self._extract_sends(event) if etype == "assistant" else []
@@ -258,8 +267,22 @@ class AgentBot:
             resume=resume, on_event=on_event, system_prompt=system_prompt,
             on_model=on_model,
         )
+        session._resume_gate = gate
         self.session_manager.register(chat_id, session)
         return session
+
+    def _resume_session(self, chat_id: int, binding: dict) -> AgentSession | None:
+        """Resume the chat's bound session; None (and nothing registered) if it
+        can't be resumed, e.g. its transcript is gone or it was auto-cleared."""
+        session = self.spawn_session(
+            chat_id, binding["session_id"], binding["cwd"], resume=True,
+        )
+        if session and session.wait_ready(timeout=10.0):
+            session._resume_gate["open"] = True
+            return session
+        log.warning("resume failed for session %s, starting fresh", binding["session_id"][:8])
+        self.session_manager.remove(chat_id)
+        return None
 
     def system_prompt(self, chat_id: int) -> str:
         """What goes in --append-system-prompt: the agentbot-wide preamble, a few
@@ -424,11 +447,7 @@ class AgentBot:
             return
         session = self.session_manager.get(chat_id)
         if not session:
-            binding = store.get_binding(chat_id)
-            if binding:
-                session = self.spawn_session(
-                    chat_id, binding["session_id"], binding["cwd"], resume=True,
-                )
+            session = self._ensure_session(chat_id, renderer.chat)
         if session and session.alive:
             renderer._send_text("⏰ auto-continuing after rate limit reset")
             self.dispatcher.turn_started(chat_id)
@@ -449,13 +468,9 @@ class AgentBot:
 
         binding = store.get_binding(chat_id)
         if binding:
-            session = self.spawn_session(
-                chat_id, binding["session_id"], binding["cwd"], resume=True,
-            )
-            if session and session.wait_ready(timeout=10.0):
+            session = self._resume_session(chat_id, binding)
+            if session:
                 return session
-            log.warning("resume failed for session %s, starting fresh", binding["session_id"][:8])
-            self.session_manager.remove(chat_id)
 
         cwd = binding["cwd"] if binding else self.config["default_cwd"]
         session_id = str(uuid.uuid4())
@@ -562,11 +577,8 @@ class AgentBot:
             return False
 
         if not session.alive:
-            binding = store.get_binding(chat_id)
-            if binding:
-                session = self.spawn_session(
-                    chat_id, binding["session_id"], binding["cwd"], resume=True,
-                )
+            self.session_manager.remove(chat_id)
+            session = self._ensure_session(chat_id, chat)
             if not session or not session.alive:
                 chat.send_text("session died — try /new or /clear")
                 renderer.react_done(error=True)

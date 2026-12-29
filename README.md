@@ -56,7 +56,8 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
 - **Voice memos.** With optional
   [faster-whisper](https://github.com/SYSTRAN/faster-whisper) integration, send
   voice memos and they'll be transcribed before reaching Claude. The bot echoes
-  the transcription back so you can verify what Claude received.
+  the transcription back so you can verify what Claude received. The audio is
+  transcribed from Delta Chat's own copy; no second copy is kept.
 
 - **Send and receive files via chat.** Send images for Claude to analyze; ask
   Claude to send you a file (a screenshot it took, a PDF it built) and it does,
@@ -64,7 +65,8 @@ prompting. See [why](#why) this is the best way to interact with Claude Code.
   session's working directory.
 
 - **Annotate responses for precision review.** Reply to any message with `/annotate` and that message opens inside a [small, secure in-chat artifact](https://webxdc.org/) you can comment on: tap words to select a phrase, comment on it, and
-  send your notes back to the agent. The agent can then respond with a revised version within this in-chat app.
+  send your notes back to the agent. A note can also be a voice recording (🎤, where the Delta Chat client allows
+  microphone access in apps, e.g. Android 2.67+); with faster-whisper installed it reaches the agent transcribed, like a typed note. The agent can then respond with a revised version within this in-chat app.
   The agent can also open one itself: long or structured replies (markdown tables, options to choose between, drafts) arrive as an
   artifact in that app instead of a wall of chat text.
 

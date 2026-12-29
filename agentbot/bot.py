@@ -660,6 +660,7 @@ class AgentBot:
         same_session = binding and binding["session_id"] == rv["session_id"]
         for batch in batches:
             log.info("review #%d: %d notes in chat %d", rv["id"], len(batch["notes"]), chat.id)
+            annotate.transcribe_voice(self.account, rv, batch)
             self._cancel_continue(chat.id)
             renderer = self._ensure_renderer(chat.id, chat)
             renderer.set_inbound(rv["msg_id"])
@@ -670,22 +671,12 @@ class AgentBot:
                 annotate.ack(self.account, rv, batch.get("id", ""))
 
     def _handle_attachment(self, chat_id: int, snapshot, text: str) -> str:
-        binding = store.get_binding(chat_id)
-        cwd = binding["cwd"] if binding else self.config["default_cwd"]
-        inbox = Path(cwd) / ".agentbot-inbox"
-        inbox.mkdir(exist_ok=True)
-        src = snapshot.file
-        dst = inbox / Path(src).name
-        counter = 1
-        while dst.exists():
-            dst = inbox / f"{Path(src).stem}_{counter}{Path(src).suffix}"
-            counter += 1
-        shutil.copy2(src, dst)
-        log.info("saved attachment to %s", dst)
-
+        src = Path(snapshot.file)
+        # Voice memos are transcribed straight from Delta Chat's own copy (the blob):
+        # Claude only ever sees the text, so a second copy in the inbox is dead weight.
         AUDIO_EXTS = {".ogg", ".mp3", ".wav", ".m4a", ".flac", ".opus", ".webm"}
-        if dst.suffix.lower() in AUDIO_EXTS:
-            transcript = transcribe(dst)
+        if src.suffix.lower() in AUDIO_EXTS:
+            transcript = transcribe(src)
             if transcript and transcript != NOT_INSTALLED:
                 log.info("transcribed voice memo: %s", transcript[:100])
                 snapshot.chat.send_text(f"🎤 {transcript}")
@@ -705,6 +696,17 @@ class AgentBot:
                 )
             return text or ""
 
+        binding = store.get_binding(chat_id)
+        cwd = binding["cwd"] if binding else self.config["default_cwd"]
+        inbox = Path(cwd) / ".agentbot-inbox"
+        inbox.mkdir(exist_ok=True)
+        dst = inbox / src.name
+        counter = 1
+        while dst.exists():
+            dst = inbox / f"{src.stem}_{counter}{src.suffix}"
+            counter += 1
+        shutil.copy2(src, dst)
+        log.info("saved attachment to %s", dst)
         suffix = f"\n[attached: {dst}]"
         return (text + suffix) if text else f"[attached: {dst}]"
 

@@ -89,6 +89,12 @@
     background: var(--card); border: 1px solid var(--line); border-radius: 8px;
     padding: 8px; -webkit-user-select: text; user-select: text; resize: vertical; }
   .empty { color: var(--dim); font-size: 14px; }
+  .btn.rec { background: #e5484d; color: #fff; }
+  .voice { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+  .voice audio { height: 34px; max-width: 100%; flex: 1 1 200px; }
+  .voice .len { color: var(--dim); font-size: 13px; }
+  .said { color: var(--fg); font-style: italic; white-space: pre-wrap; }
+  .said.wait { color: var(--dim); }
 </style>
 </head>
 <body>
@@ -116,8 +122,10 @@
   <q id="sheetQuote"></q>
   <div class="tip" id="sheetTip"></div>
   <textarea id="sheetText" placeholder="Comment, correction, answer…"></textarea>
+  <div id="sheetVoice"></div>
   <div class="row">
     <button class="btn pri" id="sheetSave">Add note</button>
+    <button class="btn" id="sheetMic" hidden>🎤 Voice</button>
     <button class="btn" id="sheetPara">¶ Whole paragraph</button>
     <button class="btn" id="sheetCancel">Cancel</button>
     <button class="btn" id="sheetDelete" hidden>Delete</button>
@@ -137,6 +145,12 @@
   var words = [];       // [{s, e, para}] for curV
   var sel = null;       // {a, b, edit} — word indexes, edit = draft index or -1/null
   var general = false;  // sheet is for a general (unanchored) note
+  var audioIn = {};     // "batch:k" -> {part: base64} from audio updates
+  var said = {};        // "batch:k" -> transcript the bot posted back
+  var sheetAudio = null; // {b64, mime, secs} recorded for the open sheet
+  var rec = null;       // live recording: {mr, stream, t0, timer, discard}
+  var MIC = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+  var MAX_SECS = 300;
 
   function $(id) { return document.getElementById(id); }
   function latestV() {
@@ -151,7 +165,107 @@
     try { return JSON.parse(localStorage.getItem(dkey(v)) || "[]"); }
     catch (e) { return []; }
   }
-  function saveDrafts(v, d) { localStorage.setItem(dkey(v), JSON.stringify(d)); }
+  function saveDrafts(v, d) {
+    try { localStorage.setItem(dkey(v), JSON.stringify(d)); return true; }
+    catch (e) { return false; }   // quota: recordings are big
+  }
+
+  // ---- voice notes -------------------------------------------------------
+  // Recorded with MediaRecorder (Opus, ~16 kbit/s), kept in the draft as base64,
+  // sent as `audio` updates before the notes batch; the bot transcribes them
+  // and posts the text back as a `transcripts` update.
+  function fmtSecs(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
+  function pickMime() {
+    var c = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/webm", "audio/mp4"];
+    for (var i = 0; i < c.length; i++)
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c[i])) return c[i];
+    return "";
+  }
+  function voiceEl(a, src, text) {
+    var box = document.createElement("div");
+    box.className = "voice";
+    if (src) {
+      var au = document.createElement("audio");
+      au.controls = true; au.preload = "none"; au.src = src;
+      au.onclick = function (ev) { ev.stopPropagation(); };
+      box.appendChild(au);
+    }
+    var len = document.createElement("span");
+    len.className = "len"; len.textContent = "🎤 " + fmtSecs(a.secs || 0);
+    box.appendChild(len);
+    if (text !== undefined) {
+      var t = document.createElement("div");
+      t.className = "said" + (text ? "" : " wait");
+      t.style.flexBasis = "100%";
+      t.textContent = text ? "“" + text + "”" : "transcribing…";
+      box.appendChild(t);
+    }
+    return box;
+  }
+  function dataUrl(mime, b64) { return "data:" + (mime || "audio/webm") + ";base64," + b64; }
+  function renderSheetVoice() {
+    var box = $("sheetVoice");
+    box.textContent = "";
+    var mic = $("sheetMic");
+    if (rec) {
+      mic.textContent = "■ Stop " + fmtSecs((Date.now() - rec.t0) / 1000);
+      mic.classList.add("rec");
+      return;
+    }
+    mic.classList.remove("rec");
+    mic.textContent = sheetAudio ? "🎤 Re-record" : "🎤 Voice";
+    if (!sheetAudio) return;
+    var v = voiceEl(sheetAudio, dataUrl(sheetAudio.mime, sheetAudio.b64));
+    var x = document.createElement("button");
+    x.className = "x"; x.textContent = "×"; x.title = "remove recording";
+    x.onclick = function () { sheetAudio = null; renderSheetVoice(); };
+    v.appendChild(x);
+    box.appendChild(v);
+  }
+  function stopRec(discard) {
+    if (!rec) return;
+    rec.discard = !!discard;
+    clearInterval(rec.timer);
+    try { rec.mr.state !== "inactive" ? rec.mr.stop() : null; } catch (e) {}
+    rec.stream.getTracks().forEach(function (t) { t.stop(); });
+  }
+  function startRec() {
+    $("sheetTip").textContent = "Asking for the microphone…";
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mime = pickMime(), opts = { audioBitsPerSecond: 16000 }, mr;
+      if (mime) opts.mimeType = mime;
+      try { mr = new MediaRecorder(stream, opts); } catch (e) { mr = new MediaRecorder(stream); }
+      var parts = [], me = { mr: mr, stream: stream, t0: Date.now(), discard: false };
+      rec = me;
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) parts.push(e.data); };
+      mr.onstop = function () {
+        var secs = (Date.now() - me.t0) / 1000;
+        if (rec === me) rec = null;
+        if (me.discard || !parts.length) { renderSheetVoice(); return; }
+        var blob = new Blob(parts, { type: mr.mimeType || mime || "audio/webm" });
+        var fr = new FileReader();
+        fr.onload = function () {
+          var url = String(fr.result);
+          sheetAudio = { b64: url.slice(url.indexOf(",") + 1),
+                         mime: blob.type.split(";")[0] || "audio/webm", secs: Math.round(secs) };
+          renderSheetVoice();
+        };
+        fr.readAsDataURL(blob);
+      };
+      mr.start(1000);
+      me.timer = setInterval(function () {
+        if ((Date.now() - me.t0) / 1000 >= MAX_SECS) stopRec(false);
+        else renderSheetVoice();
+      }, 250);
+      if (sel) updateSheet();
+      renderSheetVoice();
+    }).catch(function (e) {
+      $("sheetTip").textContent = e && e.name === "NotAllowedError"
+        ? "Microphone blocked. To allow it, reset this app's permissions from its ⋮ menu."
+        : "Microphone unavailable here (" + (e && e.name || "error") + "). Type the note instead.";
+    });
+  }
+  $("sheetMic").onclick = function () { if (rec) stopRec(false); else startRec(); };
 
   // ---- tokenising + light markdown -------------------------------------
   // Words are maximal non-whitespace runs; offsets index the raw text so a
@@ -363,7 +477,7 @@
     });
   }
 
-  function noteEl(n, label) {
+  function noteEl(n, label, voiceSrc, transcript) {
     var el = document.createElement("div");
     el.className = "note";
     var body = document.createElement("div");
@@ -373,10 +487,11 @@
     var q = document.createElement("q");
     q.textContent = n.quote != null ? "“" + n.quote + "”" : "general note";
     var cm = document.createElement("div");
-    cm.className = "cm"; cm.textContent = n.comment;
+    cm.className = "cm"; cm.textContent = n.comment || "";
     body.appendChild(q);
     cm.prepend(num);
     body.appendChild(cm);
+    if (n.audio) body.appendChild(voiceEl(n.audio, voiceSrc, transcript));
     el.appendChild(body);
     return el;
   }
@@ -391,7 +506,7 @@
       box.appendChild(p);
     }
     drafts.forEach(function (n, k) {
-      var el = noteEl(n, k + 1);
+      var el = noteEl(n, k + 1, n.audio ? dataUrl(n.audio.mime, n.audio.b64) : null);
       el.onclick = function () { openSheet(n.start, n.end, k); };
       var x = document.createElement("button");
       x.className = "x"; x.textContent = "×"; x.title = "delete";
@@ -417,7 +532,15 @@
       m.textContent = (b.name || "someone") + " · " + b.notes.length + " note" +
         (b.notes.length > 1 ? "s" : "") + (acked[b.id] ? " · delivered ✓" : " · sending…");
       sb.appendChild(m);
-      b.notes.forEach(function (n, k) { sb.appendChild(noteEl(n, k + 1)); });
+      b.notes.forEach(function (n, k) {
+        var key = b.id + ":" + k, src = null, got = audioIn[key];
+        if (n.audio && got) {
+          var all = "";
+          for (var i = 0; i < n.audio.parts; i++) { if (got[i] == null) { all = null; break; } all += got[i]; }
+          if (all) src = dataUrl(n.audio.mime, all);
+        }
+        sb.appendChild(noteEl(n, k + 1, src, n.audio ? (said[key] || "") : undefined));
+      });
     });
   }
 
@@ -435,6 +558,9 @@
     sel = { a: a, b: b, edit: edit == null ? -1 : edit };
     var d = sel.edit >= 0 ? loadDrafts(curV)[sel.edit] : null;
     $("sheetText").value = d ? d.comment : "";
+    sheetAudio = d && d.audio ? d.audio : null;
+    $("sheetMic").hidden = !MIC;
+    renderSheetVoice();
     $("sheetSave").textContent = sel.edit >= 0 ? "Save" : "Add note";
     $("sheetDelete").hidden = sel.edit < 0;
     $("sheetPara").hidden = general;
@@ -454,6 +580,8 @@
       "Tap a word to move the end of the selection.";
   }
   function closeSheet() {
+    stopRec(true);
+    sheetAudio = null;
     sel = null; general = false;
     $("sheet").classList.remove("open");
     $("sheetText").blur();
@@ -485,9 +613,11 @@
     closeSheet(); renderNotes();
   };
   $("sheetSave").onclick = function () {
+    if (rec) { $("sheetTip").textContent = "Stop the recording first."; return; }
     var comment = $("sheetText").value.trim();
-    if (!comment) { $("sheetText").focus(); return; }
+    if (!comment && !sheetAudio) { $("sheetText").focus(); return; }
     var n = { comment: comment };
+    if (sheetAudio) n.audio = sheetAudio;
     if (!general) {
       n.start = Math.min(sel.a, sel.b); n.end = Math.max(sel.a, sel.b);
       n.quote = quoteOf(n.start, n.end);
@@ -497,7 +627,10 @@
     d.sort(function (x, y) {
       return (x.start == null ? 1e9 : x.start) - (y.start == null ? 1e9 : y.start);
     });
-    saveDrafts(curV, d);
+    if (!saveDrafts(curV, d)) {
+      $("sheetTip").textContent = "Out of storage for drafts: send your notes, then record this one.";
+      return;
+    }
     closeSheet(); renderNotes();
   };
   $("general").onclick = function () { openSheet(null, null, -1); };
@@ -506,9 +639,17 @@
     var d = loadDrafts(curV);
     if (!d.length) return;
     var id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    var notes = d.map(function (n) {
+    var size = Math.max(20000, Math.min(100000, (xdc.sendUpdateMaxSize || 128000) - 4000));
+    var notes = d.map(function (n, k) {
       var o = { comment: n.comment };
       if (n.start != null) { o.start = n.start; o.end = n.end; o.quote = n.quote; }
+      if (n.audio) {
+        var b64 = n.audio.b64, parts = Math.max(1, Math.ceil(b64.length / size));
+        for (var i = 0; i < parts; i++)
+          xdc.sendUpdate({ payload: { type: "audio", id: id, k: k, part: i, parts: parts,
+                                      data: b64.slice(i * size, (i + 1) * size) } }, "");
+        o.audio = { parts: parts, mime: n.audio.mime, secs: n.audio.secs };
+      }
       return o;
     });
     saveDrafts(curV, []);
@@ -530,6 +671,11 @@
       sent.push({ id: p.id, v: p.v, notes: p.notes || [], name: p.name });
     } else if (p.type === "ack" && p.id) {
       acked[p.id] = true;
+    } else if (p.type === "audio" && p.id) {
+      var key = p.id + ":" + p.k;
+      (audioIn[key] = audioIn[key] || {})[p.part] = p.data;
+    } else if (p.type === "transcripts" && p.id && p.texts) {
+      for (var k in p.texts) said[p.id + ":" + k] = p.texts[k];
     }
     if (u.serial === u.max_serial) {
       if (!sel) renderAll(); else { renderVersions(); renderNotes(); }

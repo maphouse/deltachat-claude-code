@@ -5,11 +5,17 @@ Protocol (webxdc status-update payloads):
   bot  → app  {type: "doc",   v, text, title}   a version of the text
   app  → bot  {type: "notes", id, v, notes: [{start, end, quote, comment}], by, name}
   bot  → app  {type: "ack",   id}               notes delivered to Claude
+Voice notes: a note may carry audio = {parts, mime, secs}; its recording travels
+just before the notes batch, base64-split to fit the update size cap:
+  app  → bot  {type: "audio", id, k, part, parts, data}   k = note index in the batch
+  bot  → app  {type: "transcripts", id, texts: {k: text}}
+The bot transcribes from memory and keeps no file: the updates are the copy.
 Claude posts a new version by wrapping it in <revision review="N">…</revision>.
 
 Claude can also open one itself: an <artifact>…</artifact> block in a reply is
 taken out of the chat text and sent as a new app (same protocol from there on).
 """
+import base64
 import json
 import logging
 import re
@@ -105,14 +111,81 @@ def collect_notes(account, review: dict) -> list[dict]:
     updates = msg.get_webxdc_status_updates(review["last_serial"])
     batches = []
     last = review["last_serial"]
+    history = None
     for u in updates:
-        last = max(last, u.get("serial", last))
         p = u.get("payload") or {}
         if p.get("type") == "notes" and p.get("notes"):
+            if any(n.get("audio") for n in p["notes"]):
+                if history is None:
+                    history = msg.get_webxdc_status_updates(0)
+                if not attach_audio(p, history):
+                    # a chunk hasn't arrived yet: stop here (cursor stays before this
+                    # batch) and pick it up on the update that completes it
+                    log.info("review #%d: voice note %s incomplete, waiting", review["id"], p.get("id"))
+                    break
             batches.append(p)
+        last = max(last, u.get("serial", last))
     if last != review["last_serial"]:
         store.set_review_serial(review["id"], last)
     return batches
+
+
+def attach_audio(batch: dict, updates: list[dict]) -> bool:
+    """Reassemble each voice note's recording from the batch's `audio` updates into
+    note["_audio"] (bytes). False if any part is still missing."""
+    parts: dict[tuple, str] = {}
+    for u in updates:
+        p = u.get("payload") or {}
+        if p.get("type") == "audio" and p.get("id") == batch.get("id"):
+            parts[(p.get("k"), p.get("part"))] = p.get("data") or ""
+    for k, n in enumerate(batch["notes"]):
+        a = n.get("audio")
+        if not a:
+            continue
+        want = int(a.get("parts") or 0)
+        chunks = [parts.get((k, i)) for i in range(want)]
+        if not want or any(c is None for c in chunks):
+            return False
+        try:
+            n["_audio"] = base64.b64decode("".join(chunks))
+        except ValueError:
+            log.warning("voice note %s/%d: bad base64", batch.get("id"), k)
+            n["_audio"] = b""
+    return True
+
+
+AUDIO_SUFFIX = {"audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a",
+                "audio/mpeg": ".mp3", "audio/wav": ".wav"}
+
+
+def transcribe_voice(account, review: dict, batch: dict):
+    """Transcribe the batch's voice notes into note["voice"] and post the texts back
+    into the app. The audio only touches disk as a temp file during transcription."""
+    from deltachat_rpc_client import Message
+    from .transcribe import transcribe, NOT_INSTALLED
+    texts = {}
+    for k, n in enumerate(batch["notes"]):
+        audio = n.pop("_audio", None)
+        if audio is None:
+            continue
+        text = None
+        if audio:
+            mime = ((n.get("audio") or {}).get("mime") or "").split(";")[0]
+            fd, tmp = tempfile.mkstemp(suffix=AUDIO_SUFFIX.get(mime, ".webm"), prefix="voicenote-")
+            try:
+                with open(fd, "wb") as f:
+                    f.write(audio)
+                text = transcribe(Path(tmp))
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+        if text == NOT_INSTALLED or not text:
+            text = None
+        n["voice"] = text or ""
+        texts[str(k)] = text or "(couldn't transcribe this recording)"
+        log.info("review #%d: voice note %d → %d chars", review["id"], k, len(text or ""))
+    if texts:
+        Message(account, review["msg_id"]).send_webxdc_status_update(
+            {"payload": {"type": "transcripts", "id": batch.get("id", ""), "texts": texts}}, "")
 
 
 def ack(account, review: dict, batch_id: str):
@@ -131,6 +204,10 @@ def format_notes(review: dict, batch: dict, include_text: bool) -> str:
         lines += ["Full text being reviewed (from an earlier session):", "<<<", text, ">>>"]
     for i, n in enumerate(batch["notes"], 1):
         comment = (n.get("comment") or "").strip()
+        if n.get("audio"):
+            said = (n.get("voice") or "").strip()
+            said = f"(voice) {said}" if said else "(voice note; transcription failed)"
+            comment = f"{said} (typed) {comment}" if comment else said
         quote = n.get("quote")
         if quote:
             lines.append(f"{i}. on \"{quote}\": {comment}")

@@ -71,7 +71,7 @@ def _cmd_new(args, chat_id, chat, bot):
     bot.update_chat_description(chat, session_id, cwd)
     msg = f"new session in {cwd}"
     if old_id:
-        msg += f"\nprevious: {old_id}"
+        msg += "\n" + previous_line(old_id)
     return msg
 
 
@@ -88,7 +88,13 @@ def _cmd_clear(args, chat_id, chat, bot):
                       effort=binding.get("effort"), name=binding.get("name"))
     bot.spawn_session(chat_id, session_id, cwd)
     bot.update_chat_description(chat, session_id, cwd)
-    return f"cleared — fresh session in {cwd}\nprevious: {old_id}"
+    return f"cleared — fresh session in {cwd}\n" + previous_line(old_id)
+
+
+def previous_line(session_id: str) -> str:
+    """The line /new, /clear, /resume and auto-clear end with: the session just left,
+    as the command that goes back to it."""
+    return f"previous: /resume {session_id}"
 
 
 def _cmd_exit(args, chat_id, chat, bot):
@@ -127,7 +133,7 @@ def _cmd_resume(args, chat_id, chat, bot):
     bot.update_chat_description(chat, session_id, cwd)
     msg = f"resumed session {session_id} in {cwd}"
     if binding and binding["session_id"] != session_id:
-        msg += f"\nprevious: {binding['session_id']}"
+        msg += "\n" + previous_line(binding["session_id"])
     return msg
 
 

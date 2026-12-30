@@ -216,7 +216,10 @@ def take_note(chat_id: int) -> tuple[str, str] | None:
     n = json.loads(raw)
     home = os.path.expanduser("~")
     shown = n["path"].replace(home, "~", 1)
+    from .commands import previous_line
     notice = f"🧹 fresh context: this chat sat idle {n['hours']:g} h, so its session was cleared. Transcript: {shown}"
+    if n.get("previous"):
+        notice += "\n" + previous_line(n["previous"])
     hint = (f"[agentbot: this chat's previous session ({n['previous']}) was cleared after "
             f"{n['hours']:g} h idle. Its transcript is at {n['path']}; read it only if you "
             f"need earlier context.]")
